@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  */
 object UpdateChecker {
 
-    private const val OWNER = "pronoystar"
+    private const val OWNER = "protickbarman"
     private const val REPO = "XroTune-v2"
     private const val LATEST_URL = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
 
