@@ -11,6 +11,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.xrotune.app.data.local.XroTuneDocument
 import com.xrotune.app.data.local.XroTuneFileStorage
+import com.xrotune.app.data.local.AppDataBackup
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +61,43 @@ class UserPreferencesRepository(private val context: Context) {
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: fileSettings.shuffleEnabled,
             repeatMode = prefs[Keys.REPEAT_MODE] ?: fileSettings.repeatMode
         )
+    }
+
+    private val backupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        backupScope.launch {
+            runCatching { restoreFromSharedStorage() }
+            userSettings.collect { settings -> runCatching { mirrorToSharedStorage(settings) } }
+        }
+    }
+
+    /** Mirrors settings into Documents/XroTune so a reinstall gets them back. */
+    private fun mirrorToSharedStorage(settings: UserSettings) {
+        val json = JSONObject().apply {
+            put("version", 1)
+            put("preferredContainer", settings.preferredContainer)
+            put("preferredDownloadQuality", settings.preferredDownloadQuality)
+            put("askDownloadQuality", settings.askDownloadQuality)
+            put("amoledBlack", settings.amoledBlack)
+            put("shuffleEnabled", settings.shuffleEnabled)
+            put("repeatMode", settings.repeatMode)
+        }.toString()
+        AppDataBackup.writeSettings(context, json)
+    }
+
+    private suspend fun restoreFromSharedStorage() {
+        if (context.dataStore.data.first().asMap().isNotEmpty()) return
+        val raw = AppDataBackup.readSettings(context) ?: return
+        val json = JSONObject(raw)
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PREFERRED_CONTAINER] = json.optString("preferredContainer", "any")
+            prefs[Keys.PREFERRED_DOWNLOAD_QUALITY] = json.optString("preferredDownloadQuality", "high")
+            prefs[Keys.ASK_DOWNLOAD_QUALITY] = json.optBoolean("askDownloadQuality", false)
+            prefs[Keys.AMOLED_BLACK] = json.optBoolean("amoledBlack", false)
+            prefs[Keys.SHUFFLE_ENABLED] = json.optBoolean("shuffleEnabled", false)
+            prefs[Keys.REPEAT_MODE] = json.optInt("repeatMode", 0)
+        }
     }
 
     private fun updateXroTuneFile(transform: (XroTuneDocument) -> XroTuneDocument) {

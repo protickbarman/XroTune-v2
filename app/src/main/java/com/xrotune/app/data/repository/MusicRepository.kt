@@ -8,6 +8,7 @@ import com.xrotune.app.data.local.MusicDao
 import com.xrotune.app.data.local.PlaylistEntity
 import com.xrotune.app.data.local.PlaylistSongCrossRef
 import com.xrotune.app.data.local.PlaylistSummary
+import com.xrotune.app.data.local.SharedAudioStore
 import com.xrotune.app.data.local.SongEntity
 import com.xrotune.app.data.model.ApiDocResponse
 import com.xrotune.app.data.model.FormatItem
@@ -24,6 +25,7 @@ import com.xrotune.app.util.AppLogger
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -406,31 +408,28 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
         // 1. Play verified offline local file immediately if downloaded (unless user forced a remote itag)
         val cachedSong = musicDao.getSongById(cleanId)
         if (explicitItag == null) {
-            val recordedFile = cachedSong?.localFilePath
-                ?.takeIf { it.isNotBlank() }
-                ?.let { File(it) }
-                ?.takeIf { it.exists() && it.length() > 0L && it.nameWithoutExtension == cleanId }
-
-            val localFile = recordedFile ?: run {
-                val downloadsDir = File(context.filesDir, "downloads")
-                downloadsDir.listFiles()
-                    ?.firstOrNull { it.isFile && it.nameWithoutExtension == cleanId && it.length() > 0L }
+            val stored = cachedSong?.localFilePath?.takeIf { it.isNotBlank() }
+            val resolved = when {
+                SharedAudioStore.exists(context, stored) -> stored
+                else -> SharedAudioStore.findByVideoId(context, cleanId)
             }
 
-            if (localFile != null) {
-                val localUri = Uri.fromFile(localFile).toString()
+            if (resolved != null) {
+                val localUri = SharedAudioStore.playable(resolved).toString()
                 if (verifyStreamMatchesVideoId(cleanId, localUri)) {
-                    if (cachedSong != null && cachedSong.localFilePath != localFile.absolutePath) {
-                        musicDao.updateLocalFilePath(cleanId, localFile.absolutePath)
+                    if (cachedSong != null && cachedSong.localFilePath != resolved) {
+                        musicDao.updateLocalFilePath(cleanId, resolved)
                     }
-                    AppLogger.playback("Resolve", "Resolved OFFLINE local file for $cleanId", localFile.name)
+                    val container = cachedSong?.container
+                        ?: resolved.substringAfterLast('/').substringAfterLast('.').takeIf { it.length in 2..5 }
+                    AppLogger.playback("Resolve", "Resolved OFFLINE local file for $cleanId", resolved)
                     return@withContext ResolvedAudioStream(
                         streamUrl = localUri,
                         itag = cachedSong?.preferredItag,
-                        container = cachedSong?.container ?: localFile.extension.ifBlank { null },
+                        container = container,
                         codec = cachedSong?.codec,
                         bitrate = cachedSong?.bitrate,
-                        contentLength = localFile.length(),
+                        contentLength = SharedAudioStore.sizeOf(context, resolved),
                         isOffline = true
                     )
                 }
@@ -574,11 +573,9 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
             val rawContainer = chosen.container ?: "mp4"
             val fileExt = if (rawContainer.equals("mp4", true)) "m4a" else rawContainer
 
-            val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
-            downloadsDir.listFiles()
-                ?.filter { it.isFile && it.nameWithoutExtension == videoId }
-                ?.forEach { it.delete() }
-            val outFile = File(downloadsDir, "$videoId.$fileExt")
+            // Drop any earlier copy of this track from shared storage.
+            SharedAudioStore.delete(context, musicDao.getSongById(videoId)?.localFilePath)
+            SharedAudioStore.findByVideoId(context, videoId)?.let { SharedAudioStore.delete(context, it) }
 
             AppLogger.info("Download", "Starting offline download for $videoId", "itag=$targetItag ($fileExt)")
             val response = apiService.downloadTrack(videoIdOrUrl = videoId, itag = targetItag, dl = 1)
@@ -588,19 +585,15 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
             val body = response.body() ?: return@withContext Result.failure(Exception("Empty audio stream"))
             val total = if (body.contentLength() > 0L) body.contentLength() else (chosen.contentLength ?: -1L)
 
-            body.byteStream().use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    var bytesCopied = 0L
-                    var read: Int
-                    while (input.read(buffer).also { read = it } != -1) {
-                        output.write(buffer, 0, read)
-                        bytesCopied += read
-                        if (total > 0L) {
-                            onProgress((bytesCopied.toFloat() / total.toFloat()).coerceIn(0f, 1f))
-                        }
-                    }
-                }
+            val mime = when (fileExt.lowercase()) {
+                "mp3" -> "audio/mpeg"
+                "webm" -> "audio/webm"
+                "opus" -> "audio/opus"
+                "ogg" -> "audio/ogg"
+                else -> "audio/mp4"
+            }
+            val savedRef = body.byteStream().use { input ->
+                SharedAudioStore.save(context, videoId, fileExt, mime, input, total, onProgress)
             }
 
             val existing = musicDao.getSongById(videoId)
@@ -616,14 +609,14 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
                 container = fileExt,
                 codec = chosen.codec ?: existing?.codec,
                 bitrate = chosen.bitrate ?: existing?.bitrate,
-                contentLength = outFile.length(),
-                localFilePath = outFile.absolutePath,
+                contentLength = SharedAudioStore.sizeOf(context, savedRef),
+                localFilePath = savedRef,
                 addedAt = existing?.addedAt ?: System.currentTimeMillis()
             )
             musicDao.insertSong(updated)
             onProgress(1f)
-            AppLogger.info("Download", "Completed offline save for $videoId", "${outFile.length()} bytes")
-            Result.success(outFile.absolutePath)
+            AppLogger.info("Download", "Completed offline save for $videoId", savedRef)
+            Result.success(savedRef)
         } catch (e: Exception) {
             AppLogger.error("Download", "Offline download failed for $videoId", e.message)
             Result.failure(e)
@@ -633,16 +626,27 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
     suspend fun removeOfflineDownload(videoId: String) = withContext(Dispatchers.IO) {
         val song = musicDao.getSongById(videoId)
         if (!song?.localFilePath.isNullOrBlank()) {
-            runCatching { File(song!!.localFilePath!!).delete() }
+            SharedAudioStore.delete(context, song!!.localFilePath)
             musicDao.updateLocalFilePath(videoId, null)
         }
     }
 
     suspend fun clearAllDownloads() = withContext(Dispatchers.IO) {
-        val downloadsDir = File(context.filesDir, "downloads")
-        if (downloadsDir.exists()) {
-            downloadsDir.listFiles()?.forEach { it.delete() }
+        musicDao.getDownloadedSongs().first().forEach { song ->
+            SharedAudioStore.delete(context, song.localFilePath)
+            musicDao.updateLocalFilePath(song.videoId, null)
         }
+        File(context.filesDir, "downloads").listFiles()?.forEach { it.delete() }
+    }
+
+    /** One-time move of sandbox downloads (pre-1.0.11) into shared storage. */
+    suspend fun migrateDownloadsToSharedStorage() = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences("xrotune_storage", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("migrated_shared", false)) return@withContext
+        val moved = SharedAudioStore.migrateLegacy(context, File(context.filesDir, "downloads"))
+        moved.forEach { (videoId, ref) -> musicDao.updateLocalFilePath(videoId, ref) }
+        prefs.edit().putBoolean("migrated_shared", true).apply()
+        AppLogger.info("Storage", "Migrated ${moved.size} downloads to Music/${SharedAudioStore.FOLDER}")
     }
 
     // Room Flows & CRUD

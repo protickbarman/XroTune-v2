@@ -50,6 +50,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val db = MusicDatabase.getDatabase(application)
     private val prefsRepo = UserPreferencesRepository.getInstance(application)
     val repository = MusicRepository(application, db.musicDao())
+
+    init {
+        viewModelScope.launch { repository.migrateDownloadsToSharedStorage() }
+    }
     val playerManager = MusicPlayerManager(application)
 
     val userSettings: StateFlow<UserSettings> = prefsRepo.userSettings

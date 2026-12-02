@@ -8,6 +8,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.xrotune.app.data.local.AppDataBackup
 import com.xrotune.app.data.update.UpdateCheckWorker
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -20,6 +21,8 @@ class XroTuneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Before Room opens: a fresh install picks the database back up from Documents/XroTune.
+        runCatching { AppDataBackup.restoreDatabaseIfMissing(this) }
         scheduleUpdateChecks()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

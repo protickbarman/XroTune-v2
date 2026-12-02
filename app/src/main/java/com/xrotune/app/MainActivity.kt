@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
+import com.xrotune.app.data.local.AppDataBackup
 import com.xrotune.app.data.update.UpdateController
 import com.xrotune.app.data.update.UpdateNotifier
 import com.xrotune.app.ui.components.UpdateDialog
@@ -147,6 +148,12 @@ class MainActivity : ComponentActivity() {
         (splashView.parent as? ViewGroup)?.removeView(splashView)
     }
 
+    override fun onStop() {
+        super.onStop()
+        val appContext = applicationContext
+        Thread { runCatching { AppDataBackup.backupDatabase(appContext) } }.start()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -206,6 +213,23 @@ fun MainAppScreen(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        // Android 9 and below need the legacy write grant to reach Music/XroTune.
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+    }
 
     LaunchedEffect(viewModel.shouldRequestNotificationPermission) {
         if (viewModel.shouldRequestNotificationPermission) {
