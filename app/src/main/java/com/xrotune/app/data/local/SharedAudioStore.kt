@@ -22,6 +22,11 @@ object SharedAudioStore {
 
     const val FOLDER = "XroTune"
 
+    /**
+     * Streams one track into Music/XroTune and returns the reference to store in the
+     * database: a `content://` URI on API 29+, an absolute path below that.
+     * [total] may be -1 when the server does not send a length; progress is then skipped.
+     */
     fun save(
         context: Context,
         videoId: String,
@@ -104,6 +109,7 @@ object SharedAudioStore {
         output.flush()
     }
 
+    /** True when [ref] still resolves - the file may have been deleted outside the app. */
     fun exists(context: Context, ref: String?): Boolean {
         if (ref.isNullOrBlank()) return false
         return runCatching {
@@ -115,6 +121,7 @@ object SharedAudioStore {
         }.getOrDefault(false)
     }
 
+    /** The URI handed to ExoPlayer; content:// is passed through, files become file://. */
     fun playable(ref: String): Uri =
         if (ref.startsWith("content://")) Uri.parse(ref) else Uri.fromFile(File(ref))
 
@@ -129,6 +136,7 @@ object SharedAudioStore {
         }.getOrDefault(0L)
     }
 
+    /** Removes the file, or the MediaStore row (which deletes the file with it). */
     fun delete(context: Context, ref: String?) {
         if (ref.isNullOrBlank()) return
         runCatching {

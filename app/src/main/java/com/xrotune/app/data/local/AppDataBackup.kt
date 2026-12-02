@@ -25,6 +25,11 @@ object AppDataBackup {
     fun readSettings(context: Context): String? =
         readFile(context, SETTINGS_NAME)?.toString(Charsets.UTF_8)
 
+    /**
+     * Writes a consistent snapshot of the song database. `VACUUM INTO` produces one file
+     * without a WAL; on API < 30 it is unavailable, so the database file is copied raw
+     * (with its -wal) instead.
+     */
     fun backupDatabase(context: Context): Boolean {
         val live = context.getDatabasePath(DB_NAME)
         if (!live.exists() || live.length() == 0L) return false
@@ -54,7 +59,10 @@ object AppDataBackup {
         return writeFile(context, DB_NAME, "application/octet-stream", bytes)
     }
 
-    /** Restores the database only when this install has none yet. */
+    /**
+     * Restores the database only when this install has none yet, i.e. right after a
+     * reinstall. Must run before Room opens the file.
+     */
     fun restoreDatabaseIfMissing(context: Context): Boolean {
         val live = context.getDatabasePath(DB_NAME)
         if (live.exists() && live.length() > 0L) return false

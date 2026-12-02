@@ -1,3 +1,6 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -13,12 +16,14 @@ android {
     applicationId = "com.xrotune.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 14
-    versionName = "1.0.13"
+    versionCode = 15
+    versionName = "1.0.14"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  // Release signing. The key is never rotated: an APK signed with a different key cannot
+  // install over an existing copy, so every build must use this one keystore.
   signingConfigs {
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
@@ -109,4 +114,36 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
+}
+
+/**
+ * Pinned upload certificate (CN=XroTune Build). The release build fails when the keystore
+ * in use does not match, because shipping a differently signed APK silently breaks
+ * in-place updates for every installed user.
+ */
+val uploadCertSha256 = "0EE1BBB6FBE5965A2F4181D9AAA9A633ECAA2758DA2C6DAAC7767DCD93CBAD4E"
+
+// Runs while the build is configured, and only when a release build is requested, so
+// debug builds on machines without the upload key still work. Shipping an APK signed
+// with a different key would silently break in-place updates for every installed user.
+if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+  val config = android.signingConfigs.getByName("release")
+  val store = config.storeFile ?: error("No release keystore configured (KEYSTORE_PATH)")
+  check(store.exists()) { "Release keystore not found: ${store.absolutePath}" }
+
+  val keyStore = KeyStore.getInstance(store, (config.storePassword ?: "").toCharArray())
+  val cert = keyStore.getCertificate(config.keyAlias)
+    ?: error("Alias '${config.keyAlias}' missing from ${store.name}")
+
+  val actual = MessageDigest.getInstance("SHA-256")
+    .digest(cert.encoded)
+    .joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0').uppercase() }
+
+  check(actual == uploadCertSha256) {
+    "Release keystore is not the XroTune upload key.\n" +
+      "  expected: $uploadCertSha256\n" +
+      "  actual:   $actual\n" +
+      "Shipping this APK would break in-place updates."
+  }
+  logger.lifecycle("Release keystore verified: $actual")
 }

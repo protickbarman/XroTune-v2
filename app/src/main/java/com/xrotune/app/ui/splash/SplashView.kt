@@ -268,6 +268,7 @@ class SplashView @JvmOverloads constructor(
         canvas.restore()
     }
 
+    /** Scene 1: the volumetric source that everything else lights against. */
     private fun drawAmbientGlow(canvas: Canvas) {
         val fadeIn = clamp01(timeSec / 0.9f)
         val breathe = 0.72f + 0.28f * sin(timeSec * 1.9f)
@@ -276,6 +277,7 @@ class SplashView @JvmOverloads constructor(
         canvas.drawCircle(CX, CY, R_LOGO * 1.55f, glowPaint)
     }
 
+    /** Scenes 1-3: particles drift up, then get pulled into the impact point. */
     private fun drawParticles(canvas: Canvas) {
         val appear = clamp01(timeSec / 0.55f)
         val pull = smoothstep(0.35f, 0.92f, timeSec)
@@ -303,6 +305,7 @@ class SplashView @JvmOverloads constructor(
         }
     }
 
+    /** Scene 2: the two streaks that converge at [SplashTimeline.IMPACT]. */
     private fun drawStreaks(canvas: Canvas) {
         val p = clamp01(
             (timeSec - SplashTimeline.STREAK_START) /
@@ -340,6 +343,7 @@ class SplashView @JvmOverloads constructor(
         canvas.restore()
     }
 
+    /** Scene 3: the controlled flash and shockwave at the convergence point. */
     private fun drawImpact(canvas: Canvas) {
         val p = clamp01((timeSec - SplashTimeline.IMPACT) / 0.42f)
         if (p <= 0f || p >= 1f) return
@@ -351,6 +355,7 @@ class SplashView @JvmOverloads constructor(
         canvas.drawCircle(CX, CY, 120f + 520f * easeOutCubic(p), ringPaint)
     }
 
+    /** Scene 3: the X forms out of the energy and takes a light sweep. */
     private fun drawLogo(canvas: Canvas) {
         if (timeSec < SplashTimeline.IMPACT) return
         val form = clamp01((timeSec - SplashTimeline.IMPACT) / 0.34f)
@@ -408,6 +413,7 @@ class SplashView @JvmOverloads constructor(
         canvas.restore()
     }
 
+    /** Scene 4: visualizer rings. The rhythm is a fixed sine, never audio input. */
     private fun drawRings(canvas: Canvas) {
         val p = clamp01(
             (timeSec - SplashTimeline.RINGS_START) /
@@ -427,6 +433,7 @@ class SplashView @JvmOverloads constructor(
         }
     }
 
+    /** Scenes 5-6: wordmark letters, tagline, then the hold. */
     private fun drawBrand(canvas: Canvas) {
         val start = SplashTimeline.BRAND_START
         if (timeSec < start) return
@@ -474,6 +481,7 @@ class SplashView @JvmOverloads constructor(
         }
     }
 
+    /** Scene 7: fill the screen with emerald, then open a hole onto the home screen. */
     private fun drawIris(canvas: Canvas, w: Float, h: Float) {
         val cx = w * 0.5f
         val cy = h * 0.5f
