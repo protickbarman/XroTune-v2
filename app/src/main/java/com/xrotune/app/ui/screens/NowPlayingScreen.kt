@@ -57,6 +57,7 @@ import com.xrotune.app.ui.components.horizontalSwipeToSkip
 import com.xrotune.app.ui.components.EncoreCard
 import com.xrotune.app.ui.components.ProgressiveArtworkImage
 import com.xrotune.app.ui.components.SoftPulseLoadingIndicator
+import com.xrotune.app.ui.components.PlayerSheetState
 import com.xrotune.app.ui.components.SwipeToMinimizeContainer
 import com.xrotune.app.ui.components.iosClickable
 import com.xrotune.app.ui.util.formatBitrate
@@ -71,17 +72,11 @@ import com.xrotune.app.ui.components.XroIcons
 @Composable
 fun NowPlayingScreen(
     viewModel: MusicViewModel,
+    sheetState: PlayerSheetState,
     modifier: Modifier = Modifier,
-    dragOffsetPx: MutableFloatState? = null,
-    collapseDistancePx: Float = 0f,
     heroProgress: Float = 1f
 ) {
     BackHandler { viewModel.showNowPlayingSheet = false }
-
-    val density = LocalDensity.current
-    val fallbackCollapsePx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
-    val sheetOffset = dragOffsetPx ?: remember { mutableFloatStateOf(0f) }
-    val collapsePx = if (collapseDistancePx > 0f) collapseDistancePx else fallbackCollapsePx
     val heroLayer = Modifier.graphicsLayer {
         val p = heroProgress.coerceIn(0f, 1f)
         if (p < 0.999f) {
@@ -135,8 +130,7 @@ fun NowPlayingScreen(
     }
 
     SwipeToMinimizeContainer(
-        dragOffsetPx = sheetOffset,
-        collapseDistancePx = collapsePx,
+        state = sheetState,
         onMinimize = { viewModel.showNowPlayingSheet = false },
         modifier = modifier
     ) { handleDragModifier ->
@@ -545,7 +539,7 @@ private fun LyricsPopupTab(
     ) {
         EncoreCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(16.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -777,7 +771,7 @@ private fun QueueTrackCard(
         modifier = Modifier
             .fillMaxWidth()
             .iosClickable(scaleDown = 0.975f, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         color = if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         } else {
@@ -878,7 +872,7 @@ private fun NowPlayingControlsPanel(
     ) {
         if (playbackError != null) {
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -908,7 +902,7 @@ private fun NowPlayingControlsPanel(
 
         EncoreCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(16.dp),
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1059,7 +1053,7 @@ private fun NowPlayingControlsPanel(
 
         EncoreCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(16.dp),
         ) {
             Row(
                 modifier = Modifier

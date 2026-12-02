@@ -44,6 +44,7 @@ import com.xrotune.app.util.LogLevel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.xrotune.app.BuildConfig
 import com.xrotune.app.ui.theme.Encore
 import com.xrotune.app.ui.components.XroIcons
 
@@ -400,7 +401,7 @@ fun SettingsScreen(viewModel: MusicViewModel) {
                         showEditProfileDialog = false
                     },
                     enabled = nameInput.isNotBlank(),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Save to .xrotune")
                 }
@@ -433,7 +434,7 @@ private fun ServerDocsAndLogsCard(
 ) {
     EncoreCard(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -480,7 +481,7 @@ private fun ServerDocsAndLogsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = Encore.colors.contrasting.copy(alpha = 0.8f),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -502,7 +503,7 @@ private fun ServerDocsAndLogsCard(
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = Encore.colors.contrasting.copy(alpha = 0.8f),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -530,7 +531,7 @@ private fun ServerDocsAndLogsCard(
                     onClick = onOpenLogs,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("open_live_logs_button")
@@ -543,7 +544,7 @@ private fun ServerDocsAndLogsCard(
                     onClick = onOpenDocs,
                     containerColor = Encore.colors.contrasting,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("open_api_doc_button")
@@ -721,7 +722,7 @@ private fun DiagnosticsAndApiDocSheet(
                                 LogLevel.INFO -> MaterialTheme.colorScheme.primary
                             }
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = Encore.colors.contrasting.copy(alpha = 0.72f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -821,7 +822,7 @@ private fun DiagnosticsAndApiDocSheet(
                             if (!doc.conventions.isNullOrEmpty()) {
                                 item {
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                         color = Encore.colors.contrasting.copy(alpha = 0.72f),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -849,7 +850,7 @@ private fun DiagnosticsAndApiDocSheet(
 
                             items(doc.routes.orEmpty()) { route ->
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     color = Encore.colors.contrasting.copy(alpha = 0.8f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -936,7 +937,7 @@ private fun UserProfileCard(
 ) {
     EncoreCard(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Row(
             modifier = Modifier
@@ -1012,7 +1013,7 @@ private fun XroTuneDeviceFileCard(
 ) {
     EncoreCard(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1051,7 +1052,7 @@ private fun XroTuneDeviceFileCard(
                     onClick = onExport,
                     containerColor = Encore.colors.contrasting,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("export_xrotune_button")
@@ -1064,7 +1065,7 @@ private fun XroTuneDeviceFileCard(
                     onClick = onImport,
                     containerColor = Encore.colors.contrasting,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("import_xrotune_button")
@@ -1088,7 +1089,7 @@ private fun DownloadQualityCard(
 ) {
     EncoreCard(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1162,7 +1163,7 @@ private fun StreamingFormatCard(
 ) {
     EncoreCard(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1209,7 +1210,7 @@ private fun OfflineStorageCard(
 ) {
     EncoreCard(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Row(
             modifier = Modifier
@@ -1236,7 +1237,7 @@ private fun OfflineStorageCard(
                     onClick = onClearAll,
                     containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
                     contentColor = MaterialTheme.colorScheme.error,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Icon(XroIcons.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1254,7 +1255,7 @@ private fun AboutXroTuneCard(
 ) {
     EncoreCard(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1285,7 +1286,7 @@ private fun AboutXroTuneCard(
                 )
             }
             Text(
-                text = "Version 1.0.0\nStream live music in the background, explore YouTube Music shelves, view lyrics & radio mixes, inspect /api/doc telemetry, and back up your settings in .xrotune.",
+                text = "Version ${BuildConfig.VERSION_NAME}\nStream live music in the background, explore YouTube Music shelves, view lyrics & radio mixes, inspect /api/doc telemetry, and back up your settings in .xrotune.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1299,7 +1300,7 @@ private fun AppearanceCard(
     onToggleAmoled: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    EncoreCard(modifier = modifier, shape = RoundedCornerShape(8.dp)) {
+    EncoreCard(modifier = modifier, shape = RoundedCornerShape(16.dp)) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1315,17 +1316,18 @@ private fun AppearanceCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("AMOLED black", style = MaterialTheme.typography.bodyMedium)
+                    Text("Pure Black + Orange", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        text = "Pure black surfaces for OLED screens",
+                        text = "Fixed AMOLED black theme with warm orange accent",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                // Theme is forced pure black — switch kept for preference storage compatibility
                 Switch(
-                    checked = settings.amoledBlack,
-                    onCheckedChange = onToggleAmoled,
+                    checked = true,
+                    onCheckedChange = { onToggleAmoled(true) },
+                    enabled = false,
                     modifier = Modifier.testTag("amoled_switch")
                 )
             }

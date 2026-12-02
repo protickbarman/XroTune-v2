@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.xrotune.app.BuildConfig
 import com.xrotune.app.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,22 +65,49 @@ object UpdateController {
         _state.value = State.Idle
     }
 
-    suspend fun check(context: Context, force: Boolean = false) {
-        if (_state.value is State.Checking || _state.value is State.Downloading) return
+    enum class CheckResult { UPDATE_AVAILABLE, UP_TO_DATE, FAILED, BUSY }
+
+    /**
+     * Checks the release channels.
+     *
+     * A forced (user initiated) check reports failures through [State.Failed] so the
+     * caller can explain what happened; the silent launch check stays quiet instead of
+     * throwing an error dialog at someone who is simply offline.
+     */
+    suspend fun check(context: Context, force: Boolean = false): CheckResult {
+        if (_state.value is State.Checking || _state.value is State.Downloading) return CheckResult.BUSY
+
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
         if (!force) {
             val last = prefs.getLong(KEY_LAST_CHECK, 0L)
-            if (now - last < CHECK_INTERVAL_MS) return
+            if (now - last < CHECK_INTERVAL_MS) return CheckResult.UP_TO_DATE
         }
         _state.value = State.Checking
         prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
 
-        val release = UpdateChecker.latest()
-        _state.value = when {
-            release == null -> State.Idle
-            !force && prefs.getString(KEY_SKIPPED_TAG, null) == release.tag -> State.Idle
-            else -> State.Available(release)
+        val result = UpdateChecker.fetch()
+        val failure = result.exceptionOrNull()
+        if (failure != null) {
+            _state.value = if (force) State.Failed(null, "Couldn't reach GitHub") else State.Idle
+            return CheckResult.FAILED
+        }
+
+        val newest = result.getOrNull()
+        val release = newest?.takeIf { UpdateChecker.isNewer(it.version, BuildConfig.VERSION_NAME) }
+        return when {
+            release == null -> {
+                _state.value = State.Idle
+                CheckResult.UP_TO_DATE
+            }
+            !force && prefs.getString(KEY_SKIPPED_TAG, null) == release.tag -> {
+                _state.value = State.Idle
+                CheckResult.UP_TO_DATE
+            }
+            else -> {
+                _state.value = State.Available(release)
+                CheckResult.UPDATE_AVAILABLE
+            }
         }
     }
 

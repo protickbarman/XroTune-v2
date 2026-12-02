@@ -107,6 +107,24 @@ class SplashView @JvmOverloads constructor(
         isSubpixelText = true
     }
 
+    /** Ripple ring behind the badge during the opening beat. */
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = GREEN
+        strokeWidth = 3.5f
+    }
+
+    /** Hot spot at the head of the diagonal slash. */
+    private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(
+            0f, 0f, 40f,
+            intArrayOf(0xFFFFFFFF.toInt(), 0xCC00FA7D.toInt(), 0x0000FA7D),
+            floatArrayOf(0f, 0.40f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
     private val inkStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = INK
@@ -119,26 +137,18 @@ class SplashView @JvmOverloads constructor(
     private val strokePath = Path()
     private val wedgeTop = Path()
     private val wedgeBottom = Path()
-    private val dropPath = Path()
     private val arcPath = Path()
-    private val workPath = Path()
     private val slashPath = Path()
     private val rectPath = Path()
     private val circlePath = Path()
     private val ringPath = Path()
-
-    // Fixed droplet seeds keep the burst identical from frame to frame.
-    private val dropAngle = FloatArray(DROPLETS) { it * (360f / DROPLETS) * DEG }
-    private val dropReach = FloatArray(DROPLETS) { 0.72f + 0.28f * ((it * 7) % DROPLETS) / (DROPLETS - 1f) }
-    private val dropScale = FloatArray(DROPLETS) { 0.68f + 0.32f * ((it * 3) % 5) / 4f }
-    private val dropSpin = FloatArray(DROPLETS) { if (it % 2 == 0) 1f else -1f }
 
     private val animator = ValueAnimator.ofFloat(0f, T_END).apply {
         duration = (T_END * 1000f).toLong()
         interpolator = LinearInterpolator()
         addUpdateListener {
             timeSec = it.animatedValue as Float
-            invalidate()
+            postInvalidateOnAnimation()
         }
         addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationCancel(animation: Animator) {
@@ -154,7 +164,6 @@ class SplashView @JvmOverloads constructor(
     init {
         setBackgroundColor(BG)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        buildDropShape(2.45f)
         buildLogo()
     }
 
@@ -198,89 +207,45 @@ class SplashView @JvmOverloads constructor(
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale)
 
-        when {
-            timeSec < T_BURST_START -> drawDrop(canvas)
-            timeSec < T_MERGE_START -> drawBurst(canvas)
-            timeSec < T_X_START -> drawMerge(canvas)
-            else -> drawLogo(canvas)
-        }
+        drawIntro(canvas)
+        drawLogo(canvas)
 
         canvas.restore()
     }
 
     // ---------------------------------------------------------------- phases
 
-    private fun drawDrop(canvas: Canvas) {
-        val p = clamp01(timeSec / T_BURST_START)
-        val y = -320f + (CY + 320f) * (p * p)
-        val impact = smoothstep(0.70f, 1f, p)
-        // The tail collapses back into the body right before the burst, so the
-        // drop arrives as a plain circle and hands off to the blob seamlessly.
-        val tail = lerp(2.45f, 1f, impact)
-        val stretch = 1f + 0.55f * p * (1f - impact)
+    /**
+     * Opening beat: a neon hairline snaps out of the centre while ripple rings push
+     * outward, handing straight over to the badge spring.
+     */
+    private fun drawIntro(canvas: Canvas) {
+        val fade = 1f - clamp01(
+            (timeSec - T_INTRO_FADE_START) / (T_INTRO_FADE_END - T_INTRO_FADE_START)
+        )
+        if (fade <= 0f) return
 
-        buildDropShape(tail)
-        canvas.save()
-        canvas.translate(CX, y)
-        canvas.scale(DROP_R, DROP_R * stretch)
-        canvas.drawPath(dropPath, greenPaint)
-        canvas.restore()
-    }
-
-    private fun drawBurst(canvas: Canvas) {
-        val p = clamp01((timeSec - T_BURST_START) / (T_MERGE_START - T_BURST_START))
-        val e = easeOutCubic(p)
-        val blobRadius = BLOB_R * (1f - 0.22f * p)
-        val dropletRadius = DROP_R * (1f - 0.28f * p)
-
-        for (i in 0 until DROPLETS) {
-            val angle = dropAngle[i]
-            val distance = 34f + 268f * dropReach[i] * e
-            val x = CX + cos(angle) * distance
-            val y = CY + sin(angle) * distance
-            val radius = dropletRadius * dropScale[i]
-
-            val neck = 46f * (1f - p) * (1f - distance / 340f).coerceAtLeast(0f)
-            if (neck > 0.5f) {
-                buildNeck(workPath, CX, CY, x, y, neck, neck * 0.32f, 34f * dropSpin[i])
-                canvas.drawPath(workPath, greenPaint)
-            }
-            canvas.drawCircle(x, y, radius, greenPaint)
+        val sweep = easeOutCubic(clamp01(timeSec / T_HAIR_END))
+        if (sweep > 0f) {
+            linePaint.alpha = (190 * fade * sweep).toInt().coerceIn(0, 255)
+            val half = 330f * sweep
+            canvas.drawLine(CX - half, CY, CX + half, CY, linePaint)
         }
 
-        canvas.drawCircle(CX, CY, blobRadius, greenPaint)
-    }
-
-    private fun drawMerge(canvas: Canvas) {
-        val p = clamp01((timeSec - T_MERGE_START) / (T_X_START - T_MERGE_START))
-        val travel = easeInOutCubic(p)
-        // Growth lags the swirl so the droplets stay visible until they land.
-        val blobRadius = lerp(BLOB_R * 0.78f, R_LOGO, p * p * p)
-
-        for (i in 0 until DROPLETS) {
-            val angle = dropAngle[i] + dropSpin[i] * 2.4f * travel
-            val distance = (34f + 268f * dropReach[i]) * (1f - travel)
-            val x = CX + cos(angle) * distance
-            val y = CY + sin(angle) * distance
-            val radius = DROP_R * dropScale[i] * (1f - 0.7f * travel)
-
-            val neck = 40f * (1f - travel)
-            if (neck > 0.5f && distance > 4f) {
-                buildNeck(workPath, CX, CY, x, y, neck, neck * 0.5f, 22f * dropSpin[i])
-                canvas.drawPath(workPath, greenPaint)
-            }
-            canvas.drawCircle(x, y, radius, greenPaint)
+        for (i in RIPPLE_STARTS.indices) {
+            val p = clamp01((timeSec - RIPPLE_STARTS[i]) / RIPPLE_DURATION)
+            if (p <= 0f || p >= 1f) continue
+            val r = lerp(R_LOGO * 0.26f, R_LOGO * 1.30f, easeOutCubic(p))
+            ringPaint.alpha = ((1f - p) * (1f - p) * 130f * fade).toInt().coerceIn(0, 255)
+            canvas.drawCircle(CX, CY, r, ringPaint)
         }
-
-        val wobble = 1f + 0.13f * sin(p * 7f * PI.toFloat()) * (1f - p) * (1f - p)
-        canvas.save()
-        canvas.translate(CX, CY)
-        canvas.scale(wobble, 2f - wobble)
-        canvas.drawCircle(0f, 0f, blobRadius, greenPaint)
-        canvas.restore()
     }
 
     private fun drawLogo(canvas: Canvas) {
+        // The badge springs in out of the intro hairline.
+        val badgeIn = backOut(clamp01((timeSec - T_BADGE_START) / (T_BADGE_END - T_BADGE_START)))
+        if (badgeIn <= 0.001f) return
+
         val pulse = if (timeSec < T_PULSE_START) {
             1f
         } else {
@@ -297,8 +262,8 @@ class SplashView @JvmOverloads constructor(
 
         canvas.save()
         canvas.translate(0f, badgeLift)
-        val badgePulse = pulse * badgeScale
-        if (badgePulse != 1f) canvas.scale(badgePulse, badgePulse, CX, CY)
+        val group = badgeIn * pulse * badgeScale
+        if (group != 1f) canvas.scale(group, group, CX, CY)
 
         canvas.drawCircle(CX, CY, R_LOGO, greenPaint)
 
@@ -310,6 +275,13 @@ class SplashView @JvmOverloads constructor(
             canvas.save()
             canvas.clipPath(slashPath)
             canvas.drawPath(strokePath, inkPaint)
+            canvas.restore()
+
+            val head = strokeLen * (slash * 1.16f - 0.08f)
+            sparkPaint.alpha = (255 * (1f - slash) * (1f - slash)).toInt().coerceIn(0, 255)
+            canvas.save()
+            canvas.translate(262f + strokeUx * head, 828f + strokeUy * head)
+            canvas.drawCircle(0f, 0f, 40f, sparkPaint)
             canvas.restore()
         }
 
@@ -353,7 +325,7 @@ class SplashView @JvmOverloads constructor(
     }
 
     private fun drawGlow(canvas: Canvas) {
-        val fadeIn = clamp01((timeSec - T_MERGE_START) / 0.7f)
+        val fadeIn = clamp01((timeSec - T_GLOW_START) / 0.55f)
         if (fadeIn <= 0f) return
         val breath = 0.55f + 0.45f * sin(timeSec * 2.1f)
         glowPaint.alpha = (150 * fadeIn * (0.7f + 0.3f * breath)).toInt().coerceIn(0, 255)
@@ -409,16 +381,6 @@ class SplashView @JvmOverloads constructor(
     }
 
     // ------------------------------------------------------------ logo build
-
-    private fun buildDropShape(tail: Float) {
-        dropPath.reset()
-        dropPath.moveTo(0f, -tail)
-        dropPath.cubicTo(0.72f, -tail * 0.62f, 1f, -0.78f, 1f, 0f)
-        dropPath.cubicTo(1f, 0.55f, 0.55f, 1f, 0f, 1f)
-        dropPath.cubicTo(-0.55f, 1f, -1f, 0.55f, -1f, 0f)
-        dropPath.cubicTo(-1f, -0.78f, -0.72f, -tail * 0.62f, 0f, -tail)
-        dropPath.close()
-    }
 
     private fun buildLogo() {
         // Long stroke of the X: bold bar, pointed at both ends.
@@ -489,35 +451,6 @@ class SplashView @JvmOverloads constructor(
     }
 
     /** Tapered ribbon between two points with a sideways bend — the gooey neck. */
-    private fun buildNeck(
-        path: Path,
-        x0: Float,
-        y0: Float,
-        x1: Float,
-        y1: Float,
-        w0: Float,
-        w1: Float,
-        bend: Float
-    ) {
-        val dx = x1 - x0
-        val dy = y1 - y0
-        val len = sqrt(dx * dx + dy * dy)
-        path.reset()
-        if (len < 0.5f) return
-
-        val nx = -dy / len
-        val ny = dx / len
-        val cxp = (x0 + x1) * 0.5f + nx * bend
-        val cyp = (y0 + y1) * 0.5f + ny * bend
-        val mid = (w0 + w1) * 0.5f
-
-        path.moveTo(x0 + nx * w0, y0 + ny * w0)
-        path.quadTo(cxp + nx * mid, cyp + ny * mid, x1 + nx * w1, y1 + ny * w1)
-        path.lineTo(x1 - nx * w1, y1 - ny * w1)
-        path.quadTo(cxp - nx * mid, cyp - ny * mid, x0 - nx * w0, y0 - ny * w0)
-        path.close()
-    }
-
     /** Convex quad covering everything the diagonal slash has already passed. */
     private fun buildSlashClip(path: Path, p: Float) {
         val head = strokeLen * (p * 1.16f - 0.08f)
@@ -567,20 +500,27 @@ class SplashView @JvmOverloads constructor(
     private companion object {
         const val DESIGN = 1254f
 
-        const val T_BURST_START = 0.50f
-        const val T_MERGE_START = 0.90f
-        const val T_X_START = 1.50f
-        const val T_SLASH_END = 1.76f
-        const val T_WEDGE_START = 1.72f
-        const val T_WEDGE_END = 2.00f
-        const val T_ARCS_START = 2.00f
-        const val T_SETTLE_START = 2.06f
-        const val T_SETTLE_END = 2.42f
-        const val T_PULSE_START = 2.42f
-        const val T_PULSE_END = 2.62f
-        const val T_FILL_START = 2.98f
-        const val T_HOLE_START = 3.12f
-        const val T_END = 3.28f
+        const val T_HAIR_END = 0.38f
+        const val T_INTRO_FADE_START = 0.22f
+        const val T_INTRO_FADE_END = 0.62f
+        const val T_GLOW_START = 0.10f
+        const val T_BADGE_START = 0.14f
+        const val T_BADGE_END = 0.50f
+        const val T_X_START = 0.36f
+        const val T_SLASH_END = 0.62f
+        const val T_WEDGE_START = 0.56f
+        const val T_WEDGE_END = 0.78f
+        const val T_ARCS_START = 0.70f
+        const val T_SETTLE_START = 0.72f
+        const val T_SETTLE_END = 0.92f
+        const val T_PULSE_START = 1.20f
+        const val T_PULSE_END = 1.36f
+        const val T_FILL_START = 1.52f
+        const val T_HOLE_START = 1.68f
+        const val T_END = 1.90f
+
+        val RIPPLE_STARTS = floatArrayOf(0.05f, 0.16f, 0.27f)
+        const val RIPPLE_DURATION = 0.62f
 
         const val WORDMARK = "XROTUNE"
         const val TAGLINE = "TUNE INTO YOUR SOUND"
@@ -588,15 +528,11 @@ class SplashView @JvmOverloads constructor(
         const val GREEN = 0xFF00FA7D.toInt()
         const val INK = 0xFF000000.toInt()
 
-        const val DEG = (PI / 180.0).toFloat()
-        const val DROPLETS = 10
 
         // Logo geometry, straight off the 1254x1254 artwork.
         const val CX = 627f
         const val CY = 627f
         const val R_LOGO = 502f
-        const val DROP_R = 78f
-        const val BLOB_R = 78f
 
         const val WEDGE_A_X = 316f
         const val WEDGE_A_Y = 418f

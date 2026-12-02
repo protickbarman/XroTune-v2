@@ -130,7 +130,7 @@ fun SearchScreen(viewModel: MusicViewModel) {
                         viewModel.submitSearchOrUrl()
                     }
                 ),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(16.dp),
                 singleLine = true
             )
 
@@ -425,7 +425,7 @@ private fun ChannelResultCard(
         modifier = modifier
             .fillMaxWidth()
             .iosClickable(scaleDown = 0.975f, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -492,7 +492,7 @@ private fun AlbumOrPlaylistCard(
         modifier = modifier
             .fillMaxWidth()
             .iosClickable(scaleDown = 0.975f, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -502,7 +502,7 @@ private fun AlbumOrPlaylistCard(
                 modifier = Modifier
                     .width(64.dp)
                     .height(52.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.Center
             ) {

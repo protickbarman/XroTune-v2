@@ -38,14 +38,14 @@ fun MusicShelfItemCard(
         modifier = modifier
             .width(158.dp)
             .iosClickable(scaleDown = 0.965f, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(106.dp)
-                    .clip(if (isArtist) CircleShape else RoundedCornerShape(8.dp))
+                    .clip(if (isArtist) CircleShape else RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.Center
             ) {
@@ -161,7 +161,7 @@ fun MusicCollectionSheet(
                 Box(
                     modifier = Modifier
                         .size(64.dp)
-                        .clip(if (target is CollectionTarget.Artist) CircleShape else RoundedCornerShape(8.dp))
+                        .clip(if (target is CollectionTarget.Artist) CircleShape else RoundedCornerShape(16.dp))
                         .background(Encore.colors.contrasting),
                     contentAlignment = Alignment.Center
                 ) {

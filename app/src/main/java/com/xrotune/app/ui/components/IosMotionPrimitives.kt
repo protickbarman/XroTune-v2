@@ -1,6 +1,7 @@
 package com.xrotune.app.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,6 +12,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.MutatorMutex
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.MonotonicFrameClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -314,52 +322,158 @@ fun IosTextField(
 }
 
 /**
- * Drag-to-collapse container. The caller owns the collapse distance and paints the
- * transform, so the sheet, scrim and mini player all move from a single value.
+ * Single source of truth for the Now Playing sheet position.
  *
- * The drag writes to [dragOffsetPx] directly (no animation, no coroutine per event) and
- * only the settle phase animates, which keeps the gesture glued to the finger.
+ * The sheet, the scrim and the mini player all read [offset]/[progress], and every
+ * animation runs inside [mutex]. That way a drag settle can never fight the open/close
+ * spring, and [visible] only flips once the sheet is fully off-screen — composing the
+ * sheet at translationY == 0 mid-dismiss is what used to make the player flash back.
+ */
+/**
+ * Remembers [PlayerSheetState] on the composition's coroutine scope.
+ *
+ * That scope carries a MonotonicFrameClock, which `animate()` requires. A bare
+ * `CoroutineScope(Dispatchers.Main)` has no frame clock and throws
+ * "A MonotonicFrameClock is not available in this CoroutineContext" on the first tap.
+ * The scope is also cancelled with the composition, so springs cannot outlive the screen.
+ */
+@Composable
+fun rememberPlayerSheetState(collapseDistancePx: Float): PlayerSheetState {
+    val scope = rememberCoroutineScope()
+    return remember(collapseDistancePx, scope) {
+        PlayerSheetState(collapseDistancePx, scope)
+    }
+}
+
+/**
+ * Single source of truth for the Now Playing sheet position.
+ *
+ * [scope] must come from [rememberPlayerSheetState]; it is a required parameter on purpose
+ * so a frame-clock-less scope cannot be passed by accident.
+ */
+@Stable
+class PlayerSheetState(
+    val collapseDistancePx: Float,
+    private val scope: CoroutineScope,
+    initiallyOpen: Boolean = false
+) {
+    val offset = mutableFloatStateOf(if (initiallyOpen) 0f else collapseDistancePx)
+    var visible by mutableStateOf(initiallyOpen)
+        private set
+
+    /** 0 = fully open, 1 = fully collapsed (also 1 while the sheet is closed). */
+    val progress: Float
+        get() = if (!visible || collapseDistancePx <= 0f) 1f
+        else (offset.floatValue / collapseDistancePx).coerceIn(0f, 1f)
+
+    private val mutex = MutatorMutex()
+    private var animJob: Job? = null
+    private val hasFrameClock = scope.coroutineContext[MonotonicFrameClock] != null
+
+    /** A new touch always wins over a spring that is still settling. */
+    fun cancelAnimation() {
+        animJob?.cancel()
+        animJob = null
+    }
+
+    fun dragBy(deltaPx: Float) {
+        if (!visible || collapseDistancePx <= 0f) return
+        offset.floatValue = (offset.floatValue + deltaPx).coerceIn(0f, collapseDistancePx)
+    }
+
+    /** Runs when the finger lifts; [onFinished] fires only after the settle completes. */
+    fun settle(velocityY: Float, onCollapsed: () -> Unit) {
+        if (!visible) return
+        val collapse = velocityY > collapseDistancePx * FLING_DISTANCE_FACTOR ||
+            offset.floatValue > collapseDistancePx * DISMISS_FRACTION
+        animateTo(
+            target = if (collapse) collapseDistancePx else 0f,
+            startVelocity = velocityY,
+            spec = if (collapse) CLOSE_SPEC else SPRING_BACK_SPEC
+        ) { if (collapse) onCollapsed() }
+    }
+
+    fun open() {
+        if (!visible) {
+            // Compose the sheet off-screen first, so no frame paints it mid-screen.
+            offset.floatValue = collapseDistancePx
+            visible = true
+        }
+        animateTo(target = 0f, startVelocity = 0f, spec = OPEN_SPEC)
+    }
+
+    fun close() {
+        if (!visible) return
+        animateTo(target = collapseDistancePx, startVelocity = 0f, spec = CLOSE_SPEC) {
+            // Same snapshot: the host drops the sheet from composition, so this reset can
+            // never re-paint a visible frame.
+            visible = false
+            offset.floatValue = 0f
+        }
+    }
+
+    private fun animateTo(
+        target: Float,
+        startVelocity: Float,
+        spec: AnimationSpec<Float>,
+        onFinished: (() -> Unit)? = null
+    ) {
+        animJob = scope.launch {
+            mutex.mutate {
+                if (hasFrameClock) {
+                    animate(
+                        initialValue = offset.floatValue,
+                        targetValue = target,
+                        initialVelocity = startVelocity,
+                        animationSpec = spec
+                    ) { value, _ -> offset.floatValue = value }
+                } else {
+                    // Degrade to a jump rather than throwing the UI away.
+                    offset.floatValue = target
+                }
+            }
+            onFinished?.invoke()
+        }
+    }
+
+    private companion object {
+        const val DISMISS_FRACTION = 0.22f
+        const val FLING_DISTANCE_FACTOR = 1.2f
+        val OPEN_SPEC: AnimationSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 420f)
+        val CLOSE_SPEC: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 520f)
+        val SPRING_BACK_SPEC: AnimationSpec<Float> = spring(dampingRatio = 0.8f, stiffness = 520f)
+    }
+}
+
+/**
+ * Drag-to-collapse container. The whole sheet is draggable, not just the grab handle:
+ * a scrollable child keeps priority because it wins the gesture, and its leftover
+ * downward scroll is routed back in through nested scroll.
  */
 @Composable
 fun SwipeToMinimizeContainer(
-    dragOffsetPx: MutableFloatState,
-    collapseDistancePx: Float,
+    state: PlayerSheetState,
     onMinimize: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable (handleDragModifier: Modifier) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val currentOnMinimize by rememberUpdatedState(onMinimize)
-    val density = LocalDensity.current
-    val dismissThresholdPx = collapseDistancePx * 0.25f
-    val flingThresholdPx = with(density) { 900.dp.toPx() }
+    val dragState = rememberDraggableState { delta -> state.dragBy(delta) }
+    val sheetDragModifier = Modifier.draggable(
+        state = dragState,
+        orientation = Orientation.Vertical,
+        onDragStarted = { state.cancelAnimation() },
+        onDragStopped = { velocity -> state.settle(velocity) { currentOnMinimize() } }
+    )
 
-    fun settle(velocityY: Float) {
-        val dismiss = dragOffsetPx.floatValue >= dismissThresholdPx || velocityY > flingThresholdPx
-        if (!dismiss && dragOffsetPx.floatValue <= 0f) return
-        scope.launch {
-            animate(
-                initialValue = dragOffsetPx.floatValue,
-                targetValue = if (dismiss) collapseDistancePx else 0f,
-                initialVelocity = velocityY,
-                animationSpec = if (dismiss) {
-                    spring(dampingRatio = 0.9f, stiffness = 380f)
-                } else {
-                    spring(dampingRatio = 0.82f, stiffness = 520f)
-                }
-            ) { value, _ -> dragOffsetPx.floatValue = value }
-            if (dismiss) currentOnMinimize()
-        }
-    }
-
-    val nestedScrollConnection = remember(collapseDistancePx) {
+    val nestedScrollConnection = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && dragOffsetPx.floatValue > 0f) {
-                    val target = (dragOffsetPx.floatValue + available.y).coerceAtLeast(0f)
-                    val consumed = target - dragOffsetPx.floatValue
-                    dragOffsetPx.floatValue = target
-                    return Offset(0f, consumed)
+                if (available.y < 0f && state.offset.floatValue > 0f) {
+                    state.cancelAnimation()
+                    val before = state.offset.floatValue
+                    state.dragBy(available.y)
+                    return Offset(0f, state.offset.floatValue - before)
                 }
                 return Offset.Zero
             }
@@ -370,26 +484,19 @@ fun SwipeToMinimizeContainer(
                 source: NestedScrollSource
             ): Offset {
                 if (source == NestedScrollSource.UserInput && available.y > 0f) {
-                    val target = (dragOffsetPx.floatValue + available.y)
-                        .coerceAtMost(collapseDistancePx)
-                    val consumed = target - dragOffsetPx.floatValue
-                    dragOffsetPx.floatValue = target
-                    return Offset(0f, consumed)
+                    state.cancelAnimation()
+                    val before = state.offset.floatValue
+                    state.dragBy(available.y)
+                    return Offset(0f, state.offset.floatValue - before)
                 }
                 return Offset.Zero
             }
 
+            // Only onPreFling: firing settle from onPostFling too started a second
+            // animation on the same value and could close the sheet twice.
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffsetPx.floatValue > 0f) {
-                    settle(available.y)
-                    return available
-                }
-                return Velocity.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragOffsetPx.floatValue > 0f) {
-                    settle(available.y)
+                if (state.offset.floatValue > 0f) {
+                    state.settle(available.y) { currentOnMinimize() }
                     return available
                 }
                 return Velocity.Zero
@@ -397,18 +504,12 @@ fun SwipeToMinimizeContainer(
         }
     }
 
-    val handleDraggableState = rememberDraggableState { delta ->
-        dragOffsetPx.floatValue =
-            (dragOffsetPx.floatValue + delta).coerceIn(0f, collapseDistancePx)
-    }
-    val handleDragModifier = Modifier.draggable(
-        state = handleDraggableState,
-        orientation = Orientation.Vertical,
-        onDragStopped = { velocity -> settle(velocity) }
-    )
-
-    Box(modifier = modifier.nestedScroll(nestedScrollConnection)) {
-        content(handleDragModifier)
+    Box(
+        modifier = modifier
+            .nestedScroll(nestedScrollConnection)
+            .then(sheetDragModifier)
+    ) {
+        content(sheetDragModifier)
     }
 }
 

@@ -127,7 +127,7 @@ fun PlaylistsScreen(
                                 onClick = { showCreateDialog = true },
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.testTag("create_playlist_button")
                             ) {
                                 Icon(XroIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -179,7 +179,7 @@ fun PlaylistsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(top = 6.dp),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -191,7 +191,7 @@ fun PlaylistsScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(56.dp)
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(RoundedCornerShape(16.dp))
                                                 .background(Encore.colors.green),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -332,7 +332,7 @@ fun PlaylistsScreen(
                         }
                     },
                     enabled = newPlaylistName.isNotBlank(),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Create")
                 }
@@ -372,7 +372,7 @@ fun PlaylistsScreen(
                         }
                     },
                     enabled = renameText.isNotBlank(),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Save")
                 }
@@ -440,7 +440,7 @@ private fun PlaylistGlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .iosClickable(scaleDown = 0.975f, onClick = onOpen),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Row(
             modifier = Modifier
@@ -452,7 +452,7 @@ private fun PlaylistGlassCard(
                 modifier = Modifier
                     .width(76.dp)
                     .height(52.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(
                         Brush.linearGradient(
                             listOf(
@@ -523,7 +523,7 @@ private fun SmartCollectionCard(
 ) {
     EncoreCard(
         modifier = modifier.iosClickable(scaleDown = 0.965f, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Box(
             modifier = Modifier
@@ -599,7 +599,7 @@ private fun CollectionDetailView(
                 Spacer(modifier = Modifier.height(12.dp))
                 EncoreCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(16.dp),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -627,7 +627,7 @@ private fun CollectionDetailView(
                                     },
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(XroIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -641,7 +641,7 @@ private fun CollectionDetailView(
                                     },
                                     containerColor = Encore.colors.contrasting,
                                     contentColor = MaterialTheme.colorScheme.onSurface,
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(XroIcons.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -664,7 +664,7 @@ private fun CollectionDetailView(
                     ) {
                         EncoreCard(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(16.dp),
                         ) {
                             Column(
                                 modifier = Modifier

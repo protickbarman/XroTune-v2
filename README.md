@@ -151,6 +151,7 @@ app/src/main/java/com/xrotune/app
 Every tag `v*` matches a published release with one APK asset:
 
 ```
+v1.0.7  ── version bump over 1.0.6 (playback stability, updater, downloads)
 v1.0.6  ── pro splash, motion pass, collapsing header, shimmer, AMOLED, hero
 v1.0.5  ── ...
 v1.0.2  ── playback engine rewrite + in-app updater

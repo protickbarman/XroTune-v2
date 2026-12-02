@@ -807,7 +807,10 @@ object MusicPlaybackCoordinator {
                 collected += resp.items.orEmpty()
                     .filter { !it.videoId.isNullOrBlank() }
                     .map { it.toQueueItem() }
-                    .filter { known.add(it.videoId!!) }
+                    .filter { item ->
+                        val id = item.videoId?.trim().orEmpty()
+                        id.isNotEmpty() && known.add(id)
+                    }
                 if (continuation == null && resp.items.isNullOrEmpty()) break
             }
 

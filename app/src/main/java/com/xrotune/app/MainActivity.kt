@@ -48,6 +48,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import com.xrotune.app.data.update.UpdateController
+import com.xrotune.app.data.update.UpdateNotifier
 import com.xrotune.app.ui.components.UpdateDialog
 import kotlinx.coroutines.launch
 import com.xrotune.app.data.model.SearchResultItem
@@ -55,7 +56,10 @@ import com.xrotune.app.ui.components.AddToPlaylistDialog
 import com.xrotune.app.ui.components.DownloadQualityPickerSheet
 import com.xrotune.app.ui.components.FormatInspectorSheet
 import com.xrotune.app.ui.components.IosMotionTokens
+import com.xrotune.app.ui.components.CrashReportDialog
 import com.xrotune.app.ui.components.MiniPlayer
+import com.xrotune.app.ui.components.PlayerSheetState
+import com.xrotune.app.ui.components.rememberPlayerSheetState
 import com.xrotune.app.ui.components.MusicCollectionSheet
 import com.xrotune.app.ui.components.TrackOptionsSheet
 import com.xrotune.app.ui.screens.DownloadsScreen
@@ -83,12 +87,14 @@ class MainActivity : ComponentActivity() {
         // Read before handleIntent() consumes it: a notification tap is a warm
         // launch and must not replay the 2.8s intro.
         val launchedFromNotification = intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true
+        val openUpdatesFromNotification =
+            intent?.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATES, false) == true
         handleIntent(intent)
 
         findViewById<ComposeView>(R.id.compose_root).setContent {
             val appViewModel: MusicViewModel = viewModel()
             val appSettings by appViewModel.userSettings.collectAsStateWithLifecycle()
-            XroTuneTheme(amoledBlack = appSettings.amoledBlack) {
+            XroTuneTheme(darkTheme = true, amoledBlack = true) {
                 MainAppScreen(
                     openPlayerTrigger = openPlayerFromIntent,
                     onConsumeOpenPlayerTrigger = { openPlayerFromIntent = false },
@@ -98,7 +104,13 @@ class MainActivity : ComponentActivity() {
                 val updateContext = LocalContext.current
                 val updateScope = rememberCoroutineScope()
                 val updateState by UpdateController.state.collectAsStateWithLifecycle()
-                LaunchedEffect(Unit) { UpdateController.check(updateContext) }
+                LaunchedEffect(Unit) {
+                    if (openUpdatesFromNotification) {
+                        UpdateController.check(updateContext, force = true)
+                    } else {
+                        UpdateController.check(updateContext)
+                    }
+                }
 
                 UpdateDialog(
                     state = updateState,
@@ -108,6 +120,17 @@ class MainActivity : ComponentActivity() {
                     onRetry = { updateScope.launch { UpdateController.check(updateContext, force = true) } },
                     onDismiss = { UpdateController.dismiss() }
                 )
+
+                var crashReport by remember { mutableStateOf(XroTuneApp.lastCrash(updateContext)) }
+                crashReport?.let { report ->
+                    CrashReportDialog(
+                        report = report,
+                        onDismiss = {
+                            XroTuneApp.clearLastCrash(updateContext)
+                            crashReport = null
+                        }
+                    )
+                }
             }
         }
 
@@ -230,6 +253,14 @@ fun MainAppScreen(
 
     val isNowPlayingPopupVisible = viewModel.showNowPlayingSheet && viewModel.playerManager.currentSong != null
 
+    // One collapse value drives the sheet, the scrim and the mini player, so
+    // open/close/drag are a single motion instead of three competing ones.
+    val hostDensity = LocalDensity.current
+    val collapseDistancePx = with(hostDensity) {
+        LocalConfiguration.current.screenHeightDp.dp.toPx()
+    }
+    val sheetState = rememberPlayerSheetState(collapseDistancePx)
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -292,7 +323,20 @@ fun MainAppScreen(
                                     targetOffsetY = { it }
                                 ) + fadeOut(tween(160))
                             ) {
-                                MiniPlayer(viewModel = viewModel)
+                                Box(
+                                    modifier = Modifier.graphicsLayer {
+                                        // Mirror of the sheet: the mini player grows out of
+                                        // the collapsing sheet instead of popping in after it.
+                                        val p = sheetState.progress
+                                        alpha = p
+                                        val s = 0.94f + 0.06f * p
+                                        scaleX = s
+                                        scaleY = s
+                                        translationY = (1f - p) * 18.dp.toPx()
+                                    }
+                                ) {
+                                    MiniPlayer(viewModel = viewModel)
+                                }
                             }
                             if (!isWideScreen) {
                                 NavigationBar(
@@ -383,57 +427,23 @@ fun MainAppScreen(
             }
         }
 
-        // Now Playing host: a single collapse value drives the sheet, the scrim and the
-        // mini player, so opening/closing is one motion instead of two competing ones.
-        val hostDensity = LocalDensity.current
-        val collapseDistancePx = with(hostDensity) {
-            LocalConfiguration.current.screenHeightDp.dp.toPx()
-        }
-        val sheetOffsetPx = remember { mutableFloatStateOf(0f) }
-        var nowPlayingOverlayVisible by remember { mutableStateOf(false) }
         // 0 -> 1 while the player opens: the cover grows out of the mini player.
         val playerHeroProgress by animateFloatAsState(
-            targetValue = if (nowPlayingOverlayVisible) 1f else 0f,
+            targetValue = if (sheetState.visible) 1f else 0f,
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 250f),
             label = "playerHeroProgress"
         )
 
         LaunchedEffect(isNowPlayingPopupVisible) {
-            if (isNowPlayingPopupVisible) {
-                if (!nowPlayingOverlayVisible) {
-                    nowPlayingOverlayVisible = true
-                    sheetOffsetPx.floatValue = collapseDistancePx
-                }
-                animate(
-                    initialValue = sheetOffsetPx.floatValue,
-                    targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f)
-                ) { value, _ -> sheetOffsetPx.floatValue = value }
-            } else if (nowPlayingOverlayVisible) {
-                animate(
-                    initialValue = sheetOffsetPx.floatValue,
-                    targetValue = collapseDistancePx,
-                    animationSpec = spring(dampingRatio = 1f, stiffness = 520f)
-                ) { value, _ -> sheetOffsetPx.floatValue = value }
-                nowPlayingOverlayVisible = false
-                sheetOffsetPx.floatValue = 0f
-            }
+            if (isNowPlayingPopupVisible) sheetState.open() else sheetState.close()
         }
 
-        AnimatedVisibility(
-            visible = nowPlayingOverlayVisible,
-            enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(180)),
-            modifier = Modifier.zIndex(9f)
-        ) {
+        if (sheetState.visible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val progress = (sheetOffsetPx.floatValue / collapseDistancePx)
-                            .coerceIn(0f, 1f)
-                        alpha = 0.62f * (1f - progress)
-                    }
+                    .zIndex(9f)
+                    .graphicsLayer { alpha = 0.62f * (1f - sheetState.progress) }
                     .background(Color.Black)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -443,41 +453,26 @@ fun MainAppScreen(
             )
         }
 
-        AnimatedVisibility(
-            visible = nowPlayingOverlayVisible,
-            // Rises like a sheet and settles with a spring, then fades out on dismiss.
-            enter = slideInVertically(
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 330f),
-                initialOffsetY = { it }
-            ) + fadeIn(tween(170)) + scaleIn(
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
-                initialScale = 0.94f,
-                transformOrigin = TransformOrigin(0.5f, 1f)
-            ),
-            exit = slideOutVertically(
-                animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
-                targetOffsetY = { it }
-            ) + fadeOut(tween(150)),
-            modifier = Modifier.zIndex(10f)
-        ) {
+        if (sheetState.visible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(10f)
                     .graphicsLayer {
-                        val progress = (sheetOffsetPx.floatValue / collapseDistancePx)
-                            .coerceIn(0f, 1f)
-                        translationY = sheetOffsetPx.floatValue
-                        val scale = 1f - 0.12f * progress
+                        val p = sheetState.progress
+                        translationY = sheetState.offset.floatValue
+                        val scale = 1f - 0.06f * p
                         scaleX = scale
                         scaleY = scale
-                        transformOrigin = TransformOrigin(0.5f, 0.2f)
-                        alpha = 1f - 0.5f * progress
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        // Opaque until the sheet is nearly gone, then fade out so the mini
+                        // player underneath takes over instead of the sheet hard-cutting.
+                        alpha = 1f - ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
                     }
             ) {
                 NowPlayingScreen(
                     viewModel = viewModel,
-                    dragOffsetPx = sheetOffsetPx,
-                    collapseDistancePx = collapseDistancePx,
+                    sheetState = sheetState,
                     heroProgress = playerHeroProgress
                 )
             }

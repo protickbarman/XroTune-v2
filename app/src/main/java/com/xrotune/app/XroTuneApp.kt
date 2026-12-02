@@ -3,7 +3,14 @@ package com.xrotune.app
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.xrotune.app.data.update.UpdateCheckWorker
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Records the last uncaught exception to disk so a crash can be reported without adb:
@@ -13,6 +20,7 @@ class XroTuneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        scheduleUpdateChecks()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {
@@ -27,8 +35,36 @@ class XroTuneApp : Application() {
         }
     }
 
+    /**
+     * WorkManager keeps the release check alive while the app is closed. Two hours is the
+     * practical floor for "you hear about it soon" without waking the radio constantly;
+     * Android may defer it further in Doze.
+     */
+    private fun scheduleUpdateChecks() {
+        val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(
+            UPDATE_INTERVAL_HOURS, TimeUnit.HOURS
+        )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .setInitialDelay(30, TimeUnit.MINUTES)
+            .build()
+
+        runCatching {
+            WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                UPDATE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
+    }
+
     companion object {
         private const val CRASH_FILE = "last_crash.txt"
+        private const val UPDATE_WORK_NAME = "xrotune-update-check"
+        private const val UPDATE_INTERVAL_HOURS = 2L
 
         fun lastCrash(context: Context): String? = runCatching {
             File(context.applicationContext.filesDir, CRASH_FILE)

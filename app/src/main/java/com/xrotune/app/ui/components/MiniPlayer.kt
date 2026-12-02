@@ -37,8 +37,8 @@ fun MiniPlayer(
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .iosClickable(scaleDown = 0.98f) { viewModel.showNowPlayingSheet = true }
             .testTag("mini_player"),
-        shape = RoundedCornerShape(8.dp),
-        color = Encore.colors.contrasting.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(16.dp),
+        color = Encore.colors.elevated.copy(alpha = 0.98f),
         shadowElevation = 14.dp,
         tonalElevation = 0.dp
     ) {
@@ -47,7 +47,7 @@ fun MiniPlayer(
                 progress = { progress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
+                    .height(2.dp),
                 color = Encore.colors.green,
                 trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
             )
@@ -62,7 +62,7 @@ fun MiniPlayer(
                     modifier = Modifier
                         .width(60.dp)
                         .height(42.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.background),
                     contentAlignment = Alignment.Center
                 ) {
@@ -128,7 +128,7 @@ fun MiniPlayer(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .background(Encore.colors.green)
                                 .iosClickable(scaleDown = 0.92f) {

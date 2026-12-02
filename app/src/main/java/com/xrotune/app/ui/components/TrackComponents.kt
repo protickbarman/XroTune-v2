@@ -48,7 +48,7 @@ fun SongRowCard(
         modifier = modifier
             .fillMaxWidth()
             .iosClickable(scaleDown = 0.975f, onClick = onPlayClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         color = containerColor,
         shadowElevation = if (isPlayingNow) 10.dp else 4.dp,
         tonalElevation = 0.dp
@@ -63,7 +63,7 @@ fun SongRowCard(
                 modifier = Modifier
                     .width(76.dp)
                     .height(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.Center
             ) {
@@ -211,7 +211,7 @@ fun AddToPlaylistDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .iosClickable(scaleDown = 0.97f) { onSelectPlaylist(pl.id) },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = Encore.colors.contrasting,
                                 shadowElevation = 3.dp
                             ) {
@@ -283,7 +283,7 @@ fun AddToPlaylistDialog(
                         }
                     },
                     enabled = newName.isNotBlank(),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Create & Add")
                 }
@@ -334,7 +334,7 @@ fun TrackOptionsSheet(
                         contentDescription = null,
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(RoundedCornerShape(16.dp)),
                         contentScale = ContentScale.Crop
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -408,7 +408,7 @@ private fun SheetActionItem(
         modifier = Modifier
             .fillMaxWidth()
             .iosClickable(scaleDown = 0.975f, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         color = Encore.colors.contrasting.copy(alpha = 0.72f),
         shadowElevation = 2.dp
     ) {
@@ -463,7 +463,7 @@ fun FormatInspectorSheet(
                 viewModel.infoError != null -> {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                         shadowElevation = 2.dp
                     ) {
@@ -582,7 +582,7 @@ private fun FormatItemRow(
     onDownloadItag: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         color = Encore.colors.contrasting,
         shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth()
@@ -796,7 +796,7 @@ fun DownloadQualityPickerSheet(viewModel: MusicViewModel) {
                                     selectedTier = opt.tier
                                     selectedFormatItag = opt.format?.itag
                                 },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                             } else {

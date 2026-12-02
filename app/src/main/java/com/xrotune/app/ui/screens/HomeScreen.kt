@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.rememberCoroutineScope
 import com.xrotune.app.data.update.UpdateController
+import com.xrotune.app.BuildConfig
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +58,7 @@ import com.xrotune.app.ui.util.toSearchResultItem
 import com.xrotune.app.ui.viewmodel.MusicViewModel
 import com.xrotune.app.ui.theme.Encore
 import android.content.Intent
+import android.widget.Toast
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
@@ -156,13 +158,13 @@ fun HomeScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = Color.Transparent,
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(Encore.colors.green),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -302,14 +304,14 @@ fun HomeScreen(
                                             viewModel.requestOpenPlaylist(pl.id, pl.name)
                                             onNavigateToPlaylists()
                                         },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(92.dp)
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(RoundedCornerShape(16.dp))
                                                 .background(MaterialTheme.colorScheme.background),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -350,7 +352,7 @@ fun HomeScreen(
                                         .width(148.dp)
                                         .height(152.dp)
                                         .iosClickable(scaleDown = 0.965f) { onNavigateToPlaylists() },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                 ) {
                                     Column(
                                         modifier = Modifier.fillMaxSize(),
@@ -405,14 +407,14 @@ fun HomeScreen(
                                             .iosClickable(scaleDown = 0.965f) {
                                                 viewModel.playTrack(song, recentItems, openPlayerSheet = true)
                                             },
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(94.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clip(RoundedCornerShape(16.dp))
                                                     .background(MaterialTheme.colorScheme.background)
                                             ) {
                                                 ProgressiveArtworkImage(
@@ -493,7 +495,7 @@ fun HomeScreen(
                 viewModel.homeError != null && videoItems.isEmpty() -> {
                     item {
                         EncoreCard(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -581,7 +583,17 @@ fun HomeScreen(
                     },
                     onOpenLink = { showLinkDialog = true },
                     onCheckUpdates = {
-                        updateScope.launch { UpdateController.check(context, force = true) }
+                        updateScope.launch {
+                            val message = when (UpdateController.check(context, force = true)) {
+                                UpdateController.CheckResult.UPDATE_AVAILABLE -> null
+                                UpdateController.CheckResult.UP_TO_DATE ->
+                                    "You're on the latest version (${BuildConfig.VERSION_NAME})"
+                                UpdateController.CheckResult.FAILED ->
+                                    "Couldn't check for updates. Check your connection."
+                                UpdateController.CheckResult.BUSY -> "Already checking…"
+                            }
+                            message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        }
                     },
                     onRefresh = { viewModel.refreshHomeFeed() }
                 )
@@ -624,7 +636,7 @@ fun HomeScreen(
                         }
                     },
                     enabled = linkInput.isNotBlank(),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Inspect & Play")
                 }
