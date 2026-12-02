@@ -5,38 +5,36 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Hand-drawn XroTune launch animation.
+ * Cinematic 3000ms brand intro driven by a single clock:
  *
- * All geometry lives in a fixed 1254x1254 design space and is scaled to the view
- * bounds, so the same numbers hold on any density or aspect ratio.
+ *   0.00-0.40  particles wake in the dark, camera pushes in
+ *   0.40-0.90  two emerald streaks converge with liquid trails
+ *   0.90-1.45  impact flash, the X forms, a light sweep crosses it
+ *   1.45-1.90  sound-wave rings pulse on a fixed visual rhythm
+ *   1.90-2.40  wordmark letters and tagline reveal
+ *   2.40-2.72  brand hold with a slow float
+ *   2.72-3.00  emerald iris fills the screen and opens onto home
  *
- * Timeline (2.8s):
- *   0.00 - 0.50  green drop falls, stretching, squashes on impact
- *   0.50 - 0.90  bursts into 10 droplets with tapered gooey necks
- *   0.90 - 1.50  droplets spiral back and merge into a wobbling blob
- *   1.50 - 1.76  diagonal slash wipes the long X stroke in
- *   1.72 - 2.00  the two ink wedges spread in
- *   2.00 - 2.46  three sound-wave arcs pop with a jelly bounce
- *   2.06 - 2.42  badge settles back and lifts, green aura breathes in
- *   2.10 - 2.90  hairline, XROTUNE wordmark and tagline lock up
- *   2.42 - 2.62  one pulse
- *   2.98 - 3.28  circle fills the screen, iris hole opens onto the home screen
+ * Geometry lives in a 1254x1254 design space and is scaled to the view, so the logo keeps
+ * its proportions on any density or aspect ratio. Paths, paints and particle buffers are
+ * allocated once; onDraw only resets and refills them.
  */
 class SplashView @JvmOverloads constructor(
     context: Context,
@@ -51,42 +49,108 @@ class SplashView @JvmOverloads constructor(
     private var scale = 1f
     private var offsetX = 0f
     private var offsetY = 0f
+    private val density = resources.displayMetrics.density
 
-    // Long-stroke axis, derived once from the logo geometry.
     private var strokeLen = 0f
     private var strokeUx = 0f
     private var strokeUy = 0f
     private var strokeNx = 0f
     private var strokeNy = 0f
 
-    private val bgPaint = Paint().apply {
+    private val particleCount = if (isLowRamDevice(context)) 48 else 112
+
+    private val bgPaint = Paint().apply { style = Paint.Style.FILL; color = BG }
+
+    private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = BG
+        shader = LinearGradient(
+            300f, 340f, 900f, 860f,
+            intArrayOf(0xFFB6FFD2.toInt(), 0xFF00FF66.toInt(), 0xFF009B44.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
     }
 
-    private val greenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val irisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = GREEN
+        color = EMERALD
     }
 
-    private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = INK
-    }
-
-    /** Soft green aura behind the badge: depth on a pure-black canvas. */
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         shader = RadialGradient(
-            CX, CY, R_LOGO * 2.05f,
-            intArrayOf(0x6600FA7D, 0x2400FA7D, 0x0000FA7D),
-            floatArrayOf(0f, 0.52f, 1f),
+            CX, CY, R_LOGO * 1.55f,
+            intArrayOf(0x5900FF66, 0x1F00FF66, 0x0000FF66),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = EMERALD
+    }
+
+    private val streakCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFFFFFFF.toInt()
+        strokeWidth = 5f
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = EMERALD
+        strokeWidth = 12f
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private val streakGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = EMERALD
+        strokeWidth = 46f
+        strokeCap = Paint.Cap.ROUND
+        alpha = 46
+    }
+
+    private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(
+            0f, 0f, 74f,
+            intArrayOf(0xFFFFFFFF.toInt(), 0xCC00FF66.toInt(), 0x0000FF66),
+            floatArrayOf(0f, 0.35f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(
+            CX, CY, 420f,
+            intArrayOf(0xCCB6FFD2.toInt(), 0x6600FF66, 0x0000FF66),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = EMERALD
+        strokeWidth = 4f
+    }
+
+    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = LinearGradient(
+            0f, 0f, 240f, 0f,
+            intArrayOf(0x00FFFFFF, 0x66FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.5f, 1f),
             Shader.TileMode.CLAMP
         )
     }
 
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GREEN
+        color = EMERALD
         strokeWidth = 3f
         strokeCap = Paint.Cap.ROUND
     }
@@ -94,57 +158,39 @@ class SplashView @JvmOverloads constructor(
     private val wordPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-        textSize = 86f
-        letterSpacing = 0.30f
+        textSize = 92f
         isSubpixelText = true
     }
 
     private val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF9DB6A6.toInt()
+        color = 0xFF9ED9B4.toInt()
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        textSize = 30f
-        letterSpacing = 0.44f
+        textSize = 31f
+        letterSpacing = 0.40f
         isSubpixelText = true
     }
 
-    /** Ripple ring behind the badge during the opening beat. */
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = GREEN
-        strokeWidth = 3.5f
-    }
-
-    /** Hot spot at the head of the diagonal slash. */
-    private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(
-            0f, 0f, 40f,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xCC00FA7D.toInt(), 0x0000FA7D),
-            floatArrayOf(0f, 0.40f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
-
-    private val inkStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = INK
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        strokeWidth = ARC_STROKE
-    }
-
-    // Allocated once. onDraw only resets and refills them, never allocates.
+    // Allocated once, reset and refilled per frame.
     private val strokePath = Path()
     private val wedgeTop = Path()
     private val wedgeBottom = Path()
-    private val arcPath = Path()
-    private val slashPath = Path()
+    private val logoPath = Path()
+    private val unionPath = Path()
+    private val clipPath = Path()
     private val rectPath = Path()
     private val circlePath = Path()
     private val ringPath = Path()
+    private val sweepRect = RectF()
 
-    private val animator = ValueAnimator.ofFloat(0f, T_END).apply {
-        duration = (T_END * 1000f).toLong()
+    private val pX = FloatArray(MAX_PARTICLES)
+    private val pY = FloatArray(MAX_PARTICLES)
+    private val pDepth = FloatArray(MAX_PARTICLES)
+    private val pSpeed = FloatArray(MAX_PARTICLES)
+    private val pPhase = FloatArray(MAX_PARTICLES)
+    private val pAlpha = FloatArray(MAX_PARTICLES)
+
+    private val animator = ValueAnimator.ofFloat(0f, SplashTimeline.END).apply {
+        duration = SplashTimeline.DURATION_MS
         interpolator = LinearInterpolator()
         addUpdateListener {
             timeSec = it.animatedValue as Float
@@ -164,6 +210,7 @@ class SplashView @JvmOverloads constructor(
     init {
         setBackgroundColor(BG)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        seedParticles()
         buildLogo()
     }
 
@@ -198,197 +245,276 @@ class SplashView @JvmOverloads constructor(
         val h = height.toFloat()
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        if (timeSec >= T_FILL_START) {
-            drawFill(canvas, w, h)
+        if (timeSec >= SplashTimeline.FILL_START) {
+            drawIris(canvas, w, h)
             return
         }
 
         canvas.save()
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale)
+        // Slow camera push-in keeps the frame alive without moving the layout.
+        val cam = 1f + 0.045f * easeInOutCubic(clamp01(timeSec / 2.4f))
+        canvas.scale(cam, cam, CX, CY)
 
-        drawIntro(canvas)
+        drawAmbientGlow(canvas)
+        drawParticles(canvas)
+        drawStreaks(canvas)
+        drawImpact(canvas)
         drawLogo(canvas)
+        drawRings(canvas)
+        drawBrand(canvas)
 
         canvas.restore()
     }
 
-    // ---------------------------------------------------------------- phases
+    private fun drawAmbientGlow(canvas: Canvas) {
+        val fadeIn = clamp01(timeSec / 0.9f)
+        val breathe = 0.72f + 0.28f * sin(timeSec * 1.9f)
+        val out = 1f - clamp01((timeSec - 2.55f) / 0.25f)
+        glowPaint.alpha = (110 * fadeIn * breathe * out).toInt().coerceIn(0, 255)
+        canvas.drawCircle(CX, CY, R_LOGO * 1.55f, glowPaint)
+    }
 
-    /**
-     * Opening beat: a neon hairline snaps out of the centre while ripple rings push
-     * outward, handing straight over to the badge spring.
-     */
-    private fun drawIntro(canvas: Canvas) {
-        val fade = 1f - clamp01(
-            (timeSec - T_INTRO_FADE_START) / (T_INTRO_FADE_END - T_INTRO_FADE_START)
-        )
-        if (fade <= 0f) return
+    private fun drawParticles(canvas: Canvas) {
+        val appear = clamp01(timeSec / 0.55f)
+        val pull = smoothstep(0.35f, 0.92f, timeSec)
+        val fade = 1f - smoothstep(1.00f, 1.55f, timeSec)
+        if (appear <= 0f || fade <= 0f) return
 
-        val sweep = easeOutCubic(clamp01(timeSec / T_HAIR_END))
-        if (sweep > 0f) {
-            linePaint.alpha = (190 * fade * sweep).toInt().coerceIn(0, 255)
-            val half = 330f * sweep
-            canvas.drawLine(CX - half, CY, CX + half, CY, linePaint)
-        }
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val cx = w * 0.5f
+        val cy = h * 0.5f
 
-        for (i in RIPPLE_STARTS.indices) {
-            val p = clamp01((timeSec - RIPPLE_STARTS[i]) / RIPPLE_DURATION)
-            if (p <= 0f || p >= 1f) continue
-            val r = lerp(R_LOGO * 0.26f, R_LOGO * 1.30f, easeOutCubic(p))
-            ringPaint.alpha = ((1f - p) * (1f - p) * 130f * fade).toInt().coerceIn(0, 255)
-            canvas.drawCircle(CX, CY, r, ringPaint)
+        for (i in 0 until particleCount) {
+            val depth = pDepth[i]
+            val drift = (timeSec * pSpeed[i]) % 1f
+            val ny = (pY[i] - drift + 1f) % 1f
+            var x = pX[i] * w
+            var y = ny * h
+            x += (cx - x) * pull * 0.88f
+            y += (cy - y) * pull * 0.88f
+
+            val twinkle = 0.55f + 0.45f * sin(timeSec * 2.6f + pPhase[i])
+            val alpha = pAlpha[i] * appear * fade * twinkle
+            particlePaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(x, y, (1.1f + 2.6f * depth) * density, particlePaint)
         }
     }
 
+    private fun drawStreaks(canvas: Canvas) {
+        val p = clamp01(
+            (timeSec - SplashTimeline.STREAK_START) /
+                (SplashTimeline.IMPACT - SplashTimeline.STREAK_START)
+        )
+        if (p <= 0f) return
+        val e = easeInOutCubic(p)
+        val fade = 1f - clamp01((timeSec - SplashTimeline.IMPACT) / 0.30f)
+        if (fade <= 0f) return
+
+        drawStreak(canvas, CX - 780f, CY - 540f, e, fade)
+        drawStreak(canvas, CX + 780f, CY + 540f, e, fade)
+    }
+
+    private fun drawStreak(canvas: Canvas, sx: Float, sy: Float, e: Float, fade: Float) {
+        val headX = sx + (CX - sx) * e
+        val headY = sy + (CY - sy) * e
+        // The trail lags the head so the streak reads as liquid metal, not a line.
+        val tailX = headX + (sx - CX) * (0.10f + 0.34f * (1f - e))
+        val tailY = headY + (sy - CY) * (0.10f + 0.34f * (1f - e))
+
+        streakGlowPaint.alpha = (52 * fade).toInt().coerceIn(0, 255)
+        canvas.drawLine(tailX, tailY, headX, headY, streakGlowPaint)
+
+        streakPaint.alpha = (235 * fade).toInt().coerceIn(0, 255)
+        canvas.drawLine(tailX, tailY, headX, headY, streakPaint)
+
+        streakCorePaint.alpha = (255 * fade).toInt().coerceIn(0, 255)
+        canvas.drawLine(tailX, tailY, headX, headY, streakCorePaint)
+
+        sparkPaint.alpha = (200 * fade * (0.4f + 0.6f * e)).toInt().coerceIn(0, 255)
+        canvas.save()
+        canvas.translate(headX, headY)
+        canvas.drawCircle(0f, 0f, 74f, sparkPaint)
+        canvas.restore()
+    }
+
+    private fun drawImpact(canvas: Canvas) {
+        val p = clamp01((timeSec - SplashTimeline.IMPACT) / 0.42f)
+        if (p <= 0f || p >= 1f) return
+        flashPaint.alpha = ((1f - p) * (1f - p) * 235f).toInt().coerceIn(0, 255)
+        canvas.drawCircle(CX, CY, 380f + 260f * easeOutCubic(p), flashPaint)
+
+        ringPaint.alpha = ((1f - p) * 150f).toInt().coerceIn(0, 255)
+        ringPaint.strokeWidth = 6f - 3f * p
+        canvas.drawCircle(CX, CY, 120f + 520f * easeOutCubic(p), ringPaint)
+    }
+
     private fun drawLogo(canvas: Canvas) {
-        // The badge springs in out of the intro hairline.
-        val badgeIn = backOut(clamp01((timeSec - T_BADGE_START) / (T_BADGE_END - T_BADGE_START)))
-        if (badgeIn <= 0.001f) return
+        if (timeSec < SplashTimeline.IMPACT) return
+        val form = clamp01((timeSec - SplashTimeline.IMPACT) / 0.34f)
+        if (form <= 0f) return
 
-        val pulse = if (timeSec < T_PULSE_START) {
-            1f
-        } else {
-            val pp = clamp01((timeSec - T_PULSE_START) / (T_PULSE_END - T_PULSE_START))
-            1f + 0.055f * sin(pp * PI.toFloat())
-        }
-
-        // The badge settles into place so the wordmark gets room underneath it.
-        val settle = easeInOutCubic(clamp01((timeSec - T_SETTLE_START) / (T_SETTLE_END - T_SETTLE_START)))
-        val badgeScale = lerp(1f, 0.82f, settle)
-        val badgeLift = lerp(0f, -46f, settle)
-
-        drawGlow(canvas)
+        // The long stroke is wiped in, the wedges pop a beat later.
+        val wipe = easeOutCubic(clamp01((timeSec - SplashTimeline.IMPACT) / 0.26f))
+        val wedge = backOut(clamp01((timeSec - SplashTimeline.IMPACT - 0.14f) / 0.26f))
+        val settle = 0.94f + 0.06f * backOut(form)
+        val float = sin(timeSec * 1.5f) * 2.4f
 
         canvas.save()
-        canvas.translate(0f, badgeLift)
-        val group = badgeIn * pulse * badgeScale
-        if (group != 1f) canvas.scale(group, group, CX, CY)
+        canvas.translate(0f, float)
+        canvas.scale(settle, settle, CX, CY)
 
-        canvas.drawCircle(CX, CY, R_LOGO, greenPaint)
-
-        val slash = clamp01((timeSec - T_X_START) / (T_SLASH_END - T_X_START))
-        if (slash >= 1f) {
-            canvas.drawPath(strokePath, inkPaint)
-        } else if (slash > 0f) {
-            buildSlashClip(slashPath, slash)
-            canvas.save()
-            canvas.clipPath(slashPath)
-            canvas.drawPath(strokePath, inkPaint)
-            canvas.restore()
-
-            val head = strokeLen * (slash * 1.16f - 0.08f)
-            sparkPaint.alpha = (255 * (1f - slash) * (1f - slash)).toInt().coerceIn(0, 255)
-            canvas.save()
-            canvas.translate(262f + strokeUx * head, 828f + strokeUy * head)
-            canvas.drawCircle(0f, 0f, 40f, sparkPaint)
-            canvas.restore()
+        if (wipe > 0f) {
+            if (wipe >= 1f) {
+                canvas.drawPath(strokePath, logoPaint)
+            } else {
+                buildWipeClip(clipPath, wipe)
+                canvas.save()
+                canvas.clipPath(clipPath)
+                canvas.drawPath(strokePath, logoPaint)
+                canvas.restore()
+            }
         }
-
-        val inkIn = clamp01((timeSec - T_WEDGE_START) / (T_WEDGE_END - T_WEDGE_START))
-        if (inkIn > 0f) {
-            val s = backOut(inkIn)
-
+        if (wedge > 0f) {
             canvas.save()
             canvas.translate(WEDGE_A_X, WEDGE_A_Y)
-            canvas.scale(s, s)
+            canvas.scale(wedge, wedge)
             canvas.translate(-WEDGE_A_X, -WEDGE_A_Y)
-            canvas.drawPath(wedgeTop, inkPaint)
+            canvas.drawPath(wedgeTop, logoPaint)
             canvas.restore()
 
             canvas.save()
             canvas.translate(WEDGE_B_X, WEDGE_B_Y)
-            canvas.scale(s, s)
+            canvas.scale(wedge, wedge)
             canvas.translate(-WEDGE_B_X, -WEDGE_B_Y)
-            canvas.drawPath(wedgeBottom, inkPaint)
+            canvas.drawPath(wedgeBottom, logoPaint)
             canvas.restore()
         }
 
-        for (i in ARC_RADII.indices) {
-            val p = clamp01((timeSec - (T_ARCS_START + i * 0.10f)) / 0.26f)
-            if (p <= 0f) continue
-            val s = backOut(p)
-            val r = ARC_RADII[i]
-            arcPath.reset()
-            arcPath.addArc(ARC_CX - r, ARC_CY - r, ARC_CX + r, ARC_CY + r, ARC_START, ARC_SWEEP)
+        // Cinematic light sweep across the mark once it is solid.
+        val sweep = clamp01((timeSec - 1.12f) / 0.42f)
+        if (sweep > 0f && sweep < 1f) {
             canvas.save()
-            canvas.translate(ARC_CX, ARC_CY)
-            canvas.scale(s, s)
-            canvas.translate(-ARC_CX, -ARC_CY)
-            canvas.drawPath(arcPath, inkStroke)
+            canvas.clipPath(logoPath)
+            val travel = -260f + 1500f * easeInOutCubic(sweep)
+            canvas.translate(travel, 0f)
+            sweepRect.set(0f, 240f, 240f, 1010f)
+            canvas.drawRect(sweepRect, sweepPaint)
             canvas.restore()
         }
 
         canvas.restore()
-
-        drawBrand(canvas)
     }
 
-    private fun drawGlow(canvas: Canvas) {
-        val fadeIn = clamp01((timeSec - T_GLOW_START) / 0.55f)
-        if (fadeIn <= 0f) return
-        val breath = 0.55f + 0.45f * sin(timeSec * 2.1f)
-        glowPaint.alpha = (150 * fadeIn * (0.7f + 0.3f * breath)).toInt().coerceIn(0, 255)
-        canvas.drawCircle(CX, CY, R_LOGO * 2.05f, glowPaint)
-    }
+    private fun drawRings(canvas: Canvas) {
+        val p = clamp01(
+            (timeSec - SplashTimeline.RINGS_START) /
+                (SplashTimeline.RINGS_END - SplashTimeline.RINGS_START)
+        )
+        if (p <= 0f) return
+        // Fixed visual rhythm, ~2.3 Hz. No audio is involved anywhere in this view.
+        val beat = 0.5f + 0.5f * sin((timeSec - SplashTimeline.RINGS_START) * 2f * PI.toFloat() * 2.3f)
 
-    /** Brand lockup: hairline, letterspaced wordmark, tagline. */
-    private fun drawBrand(canvas: Canvas) {
-        val sweep = easeOutCubic(clamp01((timeSec - (T_SETTLE_START + 0.04f)) / 0.34f))
-        if (sweep <= 0f) return
-
-        val baseline = CY + 470f
-        val half = 92f * sweep
-        linePaint.alpha = (150 * sweep).toInt().coerceIn(0, 255)
-        canvas.drawLine(CX - half, baseline - 92f, CX + half, baseline - 92f, linePaint)
-
-        wordPaint.alpha = (255 * sweep).toInt().coerceIn(0, 255)
-        wordPaint.letterSpacing = lerp(0.52f, 0.30f, sweep)
-        val wordWidth = wordPaint.measureText(WORDMARK)
-        canvas.drawText(WORDMARK, CX - wordWidth * 0.5f, baseline, wordPaint)
-
-        val tag = easeOutCubic(clamp01((timeSec - (T_SETTLE_START + 0.16f)) / 0.34f))
-        if (tag > 0f) {
-            tagPaint.alpha = (200 * tag).toInt().coerceIn(0, 255)
-            tagPaint.letterSpacing = lerp(0.60f, 0.44f, tag)
-            val tagWidth = tagPaint.measureText(TAGLINE)
-            canvas.drawText(TAGLINE, CX - tagWidth * 0.5f, baseline + 52f, tagPaint)
+        for (i in 0 until RING_COUNT) {
+            val stagger = clamp01((p - i * 0.11f) / 0.55f)
+            if (stagger <= 0f) continue
+            val radius = R_LOGO * (0.60f + i * 0.155f) + 26f * beat + 34f * stagger
+            ringPaint.strokeWidth = 5f - i * 0.8f
+            ringPaint.alpha = ((1f - i * 0.17f) * (55f + 80f * beat) * stagger).toInt().coerceIn(0, 255)
+            canvas.drawCircle(CX, CY, radius, ringPaint)
         }
     }
 
-    private fun drawFill(canvas: Canvas, w: Float, h: Float) {
+    private fun drawBrand(canvas: Canvas) {
+        val start = SplashTimeline.BRAND_START
+        if (timeSec < start) return
+
+        val baseline = CY + 400f
+        val line = easeOutCubic(clamp01((timeSec - start) / 0.24f))
+        if (line > 0f) {
+            linePaint.alpha = (120 * line).toInt().coerceIn(0, 255)
+            val half = 88f * line
+            canvas.drawLine(CX - half, baseline - 96f, CX + half, baseline - 96f, linePaint)
+        }
+
+        var total = 0f
+        for (i in WORDMARK.indices) total += wordPaint.measureText(WORDMARK, i, i + 1) + TRACKING
+        total -= TRACKING
+
+        var x = CX - total * 0.5f
+        for (i in WORDMARK.indices) {
+            val lp = easeOutCubic(clamp01((timeSec - start - 0.04f - i * 0.032f) / 0.30f))
+            if (lp > 0f) {
+                wordPaint.alpha = (255 * lp).toInt().coerceIn(0, 255)
+                canvas.drawText(WORDMARK, i, i + 1, x, baseline + (1f - lp) * 24f, wordPaint)
+            }
+            x += wordPaint.measureText(WORDMARK, i, i + 1) + TRACKING
+        }
+
+        val sweep = clamp01((timeSec - 2.10f) / 0.40f)
+        if (sweep > 0f && sweep < 1f) {
+            canvas.save()
+            clipPath.reset()
+            clipPath.addRect(CX - total * 0.5f, baseline - 100f, CX + total * 0.5f, baseline + 18f, Path.Direction.CW)
+            canvas.clipPath(clipPath)
+            val travel = CX - total * 0.5f - 240f + (total + 480f) * easeInOutCubic(sweep)
+            canvas.translate(travel, 0f)
+            sweepRect.set(0f, baseline - 110f, 240f, baseline + 30f)
+            canvas.drawRect(sweepRect, sweepPaint)
+            canvas.restore()
+        }
+
+        val tag = easeOutCubic(clamp01((timeSec - start - 0.34f) / 0.34f))
+        if (tag > 0f) {
+            tagPaint.alpha = (200 * tag).toInt().coerceIn(0, 255)
+            val tagWidth = tagPaint.measureText(TAGLINE)
+            canvas.drawText(TAGLINE, CX - tagWidth * 0.5f, baseline + 62f + (1f - tag) * 14f, tagPaint)
+        }
+    }
+
+    private fun drawIris(canvas: Canvas, w: Float, h: Float) {
         val cx = w * 0.5f
         val cy = h * 0.5f
         val maxRadius = sqrt(w * w + h * h) * 0.5f + 4f
 
-        val expand = clamp01((timeSec - T_FILL_START) / (T_HOLE_START - T_FILL_START))
-        val hole = clamp01((timeSec - T_HOLE_START) / (T_END - T_HOLE_START))
+        val expand = clamp01(
+            (timeSec - SplashTimeline.FILL_START) /
+                (SplashTimeline.HOLE_START - SplashTimeline.FILL_START)
+        )
+        val hole = clamp01(
+            (timeSec - SplashTimeline.HOLE_START) /
+                (SplashTimeline.END - SplashTimeline.HOLE_START)
+        )
 
         if (hole <= 0f) {
-            val radius = lerp(R_LOGO * scale, maxRadius, easeInOutCubic(expand))
-            canvas.drawCircle(cx, cy, radius, greenPaint)
+            val radius = R_LOGO * scale * 1.1f + (maxRadius - R_LOGO * scale) * easeInOutCubic(expand)
+            canvas.drawCircle(cx, cy, radius, irisPaint)
             return
         }
-        if (hole >= 0.98f) return
+        if (hole >= 0.99f) return
 
         rectPath.reset()
         rectPath.addRect(0f, 0f, w, h, Path.Direction.CW)
         circlePath.reset()
-        circlePath.addCircle(cx, cy, maxRadius * easeInOutCubic(hole) * 1.04f, Path.Direction.CW)
+        circlePath.addCircle(cx, cy, maxRadius * easeInOutCubic(hole) * 1.05f, Path.Direction.CW)
         ringPath.reset()
         ringPath.op(rectPath, circlePath, Path.Op.DIFFERENCE)
-        canvas.drawPath(ringPath, greenPaint)
+        canvas.drawPath(ringPath, irisPaint)
     }
 
-    // ------------------------------------------------------------ logo build
+    // ------------------------------------------------------------- logo build
 
     private fun buildLogo() {
-        // Long stroke of the X: bold bar, pointed at both ends.
         taperedStroke(strokePath, 262f, 828f, 884f, 348f, 72, 0f, 120f, 0f, barPower = 0.30f)
-
-        // The other diagonal, split by the long stroke into two ink wedges.
         taperedStroke(wedgeTop, 316f, 418f, 560f, 493f, 24, 110f, 84f, 6f)
         taperedStroke(wedgeBottom, 930f, 830f, 610f, 700f, 28, 112f, 86f, 6f)
+
+        unionPath.reset()
+        unionPath.op(strokePath, wedgeTop, Path.Op.UNION)
+        logoPath.reset()
+        logoPath.op(unionPath, wedgeBottom, Path.Op.UNION)
 
         val dx = 884f - 262f
         val dy = 348f - 828f
@@ -399,14 +525,7 @@ class SplashView @JvmOverloads constructor(
         strokeNy = strokeUx
     }
 
-    /**
-     * Closed outline around a straight axis, sampled once at build time so
-     * drawing stays allocation free.
-     *
-     * With [barPower] > 0 the width follows midWidth * sin(pi*t)^barPower, which
-     * gives the long stroke its bold, nearly constant body with pointed ends.
-     * Otherwise it follows a quadratic taper through the three widths.
-     */
+    /** Closed outline around a straight axis, sampled once so drawing stays allocation free. */
     private fun taperedStroke(
         path: Path,
         x0: Float,
@@ -441,18 +560,17 @@ class SplashView @JvmOverloads constructor(
         path.close()
     }
 
-    private fun strokeWidthAt(t: Float, a: Float, b: Float, c: Float, barPower: Float): Float {
+    private fun strokeWidthAt(t: Float, start: Float, mid: Float, end: Float, barPower: Float): Float {
         if (barPower > 0f) {
             val s = sin(t * PI.toFloat())
-            return if (s <= 0.0001f) 0f else b * s.pow(barPower)
+            return mid * s.toDouble().pow(barPower.toDouble()).toFloat()
         }
-        val u = 1f - t
-        return u * u * a + 2f * t * u * b + t * t * c
+        val oneMinus = 1f - t
+        return oneMinus * oneMinus * start + 2f * oneMinus * t * mid + t * t * end
     }
 
-    /** Tapered ribbon between two points with a sideways bend — the gooey neck. */
-    /** Convex quad covering everything the diagonal slash has already passed. */
-    private fun buildSlashClip(path: Path, p: Float) {
+    /** Convex quad covering everything the wipe has already passed. */
+    private fun buildWipeClip(path: Path, p: Float) {
         val head = strokeLen * (p * 1.16f - 0.08f)
         val cx = 262f + strokeUx * head
         val cy = 828f + strokeUy * head
@@ -468,11 +586,28 @@ class SplashView @JvmOverloads constructor(
         path.close()
     }
 
-    // ---------------------------------------------------------------- easing
+    private fun seedParticles() {
+        var seed = 0x2545F4914F6CDD1DL
+        for (i in 0 until MAX_PARTICLES) {
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val a = ((seed ushr 33) and 0x7FFFFFFF).toFloat() / 0x7FFFFFFF.toFloat()
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val b = ((seed ushr 33) and 0x7FFFFFFF).toFloat() / 0x7FFFFFFF.toFloat()
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            val c = ((seed ushr 33) and 0x7FFFFFFF).toFloat() / 0x7FFFFFFF.toFloat()
+
+            pX[i] = a
+            pY[i] = b
+            pDepth[i] = 0.30f + 0.70f * c
+            pSpeed[i] = 0.018f + 0.055f * a
+            pPhase[i] = b * 6.2831855f
+            pAlpha[i] = 0.22f + 0.62f * c
+        }
+    }
+
+    // ----------------------------------------------------------------- easing
 
     private fun clamp01(v: Float) = if (v < 0f) 0f else if (v > 1f) 1f else v
-
-    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     private fun smoothstep(edge0: Float, edge1: Float, v: Float): Float {
         val t = clamp01((v - edge0) / (edge1 - edge0))
@@ -490,60 +625,36 @@ class SplashView @JvmOverloads constructor(
         return 1f - u * u * u * 0.5f
     }
 
-    /** Overshoots past 1 before settling — the jelly bounce. */
     private fun backOut(t: Float): Float {
         val c = 1.70158f
         val u = t - 1f
         return 1f + (c + 1f) * u * u * u + c * u * u
     }
 
+    private fun isLowRamDevice(context: Context): Boolean {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        return am?.isLowRamDevice == true
+    }
+
     private companion object {
         const val DESIGN = 1254f
-
-        const val T_HAIR_END = 0.38f
-        const val T_INTRO_FADE_START = 0.22f
-        const val T_INTRO_FADE_END = 0.62f
-        const val T_GLOW_START = 0.10f
-        const val T_BADGE_START = 0.14f
-        const val T_BADGE_END = 0.50f
-        const val T_X_START = 0.36f
-        const val T_SLASH_END = 0.62f
-        const val T_WEDGE_START = 0.56f
-        const val T_WEDGE_END = 0.78f
-        const val T_ARCS_START = 0.70f
-        const val T_SETTLE_START = 0.72f
-        const val T_SETTLE_END = 0.92f
-        const val T_PULSE_START = 1.20f
-        const val T_PULSE_END = 1.36f
-        const val T_FILL_START = 1.52f
-        const val T_HOLE_START = 1.68f
-        const val T_END = 1.90f
-
-        val RIPPLE_STARTS = floatArrayOf(0.05f, 0.16f, 0.27f)
-        const val RIPPLE_DURATION = 0.62f
+        const val CX = 627f
+        const val CY = 627f
+        const val R_LOGO = 470f
 
         const val WORDMARK = "XROTUNE"
         const val TAGLINE = "TUNE INTO YOUR SOUND"
+        const val TRACKING = 11f
+
         const val BG = 0xFF000000.toInt()
-        const val GREEN = 0xFF00FA7D.toInt()
-        const val INK = 0xFF000000.toInt()
-
-
-        // Logo geometry, straight off the 1254x1254 artwork.
-        const val CX = 627f
-        const val CY = 627f
-        const val R_LOGO = 502f
+        const val EMERALD = 0xFF00FF66.toInt()
 
         const val WEDGE_A_X = 316f
         const val WEDGE_A_Y = 418f
         const val WEDGE_B_X = 930f
         const val WEDGE_B_Y = 830f
 
-        const val ARC_CX = 700f
-        const val ARC_CY = 618f
-        const val ARC_START = -55f
-        const val ARC_SWEEP = 110f
-        const val ARC_STROKE = 38f
-        val ARC_RADII = floatArrayOf(95f, 165f, 235f)
+        const val RING_COUNT = 4
+        const val MAX_PARTICLES = 112
     }
 }
