@@ -19,8 +19,8 @@ object UpdateChecker {
     // published to either repo reaches every install. protickbarman is the historical
     // channel; xpro-004 is the repo this project is maintained in now.
     private val CHANNELS = listOf(
-        "xpro-004" to "XroTune-v2",
-        "protickbarman" to "XroTune-v2"
+        "protickbarman" to "XroTune-v2",
+        "xpro-004" to "XroTune-v2"
     )
 
     private val client = OkHttpClient.Builder()
@@ -47,7 +47,7 @@ object UpdateChecker {
         var lastError: Throwable? = null
 
         for ((owner, repo) in CHANNELS) {
-            runCatching { fetchLatest(owner, repo) }
+            runCatching { fetchChannel(owner, repo) }
                 .onSuccess { candidate ->
                     reachedAny = true
                     val current = newest
@@ -65,6 +65,46 @@ object UpdateChecker {
     /** Returns the newest release when it is newer than the installed build. */
     suspend fun latest(): Release? = fetch().getOrNull()
         ?.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
+
+    /**
+     * The unauthenticated API allows 60 requests an hour per IP; a carrier NAT can burn
+     * that in minutes and every install then sees "update failed". When the API refuses,
+     * fall back to the public release redirect, which has no limit.
+     */
+    private fun fetchChannel(owner: String, repo: String): Release? {
+        val viaApi = runCatching { fetchLatest(owner, repo) }
+        viaApi.getOrNull()?.let { return it }
+        return fetchLatestViaRedirect(owner, repo)
+    }
+
+    private fun fetchLatestViaRedirect(owner: String, repo: String): Release? {
+        val request = Request.Builder()
+            .url("https://github.com/$owner/$repo/releases/latest")
+            .header("User-Agent", "XroTune-Android")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val tag = response.request.url.toString().substringAfterLast("/releases/tag/", "")
+            if (tag.isBlank()) return null
+
+            val version = tag.removePrefix("v").trim()
+            val apkUrl = "https://github.com/$owner/$repo/releases/download/$tag/XroTune-$tag-release.apk"
+            val head = client.newCall(
+                Request.Builder().url(apkUrl).head().header("User-Agent", "XroTune-Android").build()
+            ).execute()
+            head.use {
+                if (!it.isSuccessful) return null
+                return Release(
+                    tag = tag,
+                    version = version,
+                    notes = "",
+                    apkUrl = apkUrl,
+                    apkSize = it.header("Content-Length")?.toLongOrNull() ?: 0L
+                )
+            }
+        }
+    }
 
     private fun fetchLatest(owner: String, repo: String): Release? {
         val request = Request.Builder()

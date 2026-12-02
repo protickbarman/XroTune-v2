@@ -89,7 +89,8 @@ object UpdateController {
         val result = UpdateChecker.fetch()
         val failure = result.exceptionOrNull()
         if (failure != null) {
-            _state.value = if (force) State.Failed(null, "Couldn't reach GitHub") else State.Idle
+            val reason = failure.message?.takeIf { it.isNotBlank() } ?: "network error"
+            _state.value = if (force) State.Failed(null, "Couldn't reach GitHub ($reason)") else State.Idle
             return CheckResult.FAILED
         }
 
