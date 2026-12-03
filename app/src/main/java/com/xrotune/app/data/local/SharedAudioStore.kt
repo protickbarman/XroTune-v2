@@ -21,6 +21,7 @@ import java.io.OutputStream
 object SharedAudioStore {
 
     const val FOLDER = "XroTune"
+    private const val THUMBS = "thumbnails"
 
     /**
      * Streams one track into Music/XroTune and returns the reference to store in the
@@ -34,18 +35,43 @@ object SharedAudioStore {
         mime: String,
         input: InputStream,
         total: Long,
-        onProgress: (Float) -> Unit
-    ): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        saveToMediaStore(context, videoId, ext, mime, input, total, onProgress)
-    } else {
-        saveToFolder(videoId, ext, input, total, onProgress)
+        onProgress: (Float) -> Unit,
+        title: String? = null,
+        artist: String? = null
+    ): String {
+        val name = displayNameFor(title, artist, videoId, ext)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            saveToMediaStore(context, name, mime, input, total, onProgress)
+        } else {
+            saveToFolder(name, input, total, onProgress)
+        }
     }
+
+    /**
+     * "Artist - Title [videoId].m4a": readable in a file manager, while the bracketed id
+     * keeps the file findable after a reinstall, when the stored MediaStore URI is stale.
+     */
+    fun displayNameFor(title: String?, artist: String?, videoId: String, ext: String): String {
+        val cleanTitle = title?.let(::sanitize)?.take(70)?.trim().orEmpty()
+        if (cleanTitle.isEmpty()) return "$videoId.$ext"
+        val cleanArtist = artist?.let(::sanitize)?.take(40)?.trim().orEmpty()
+        val base = if (cleanArtist.isEmpty() || cleanArtist.equals("unknown artist", true)) {
+            cleanTitle
+        } else {
+            "$cleanArtist - $cleanTitle"
+        }
+        return "$base [$videoId].$ext"
+    }
+
+    private fun sanitize(value: String): String =
+        value.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveToMediaStore(
         context: Context,
-        videoId: String,
-        ext: String,
+        displayName: String,
         mime: String,
         input: InputStream,
         total: Long,
@@ -54,7 +80,7 @@ object SharedAudioStore {
         val resolver = context.contentResolver
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val values = ContentValues().apply {
-            put(MediaStore.Audio.Media.DISPLAY_NAME, "$videoId.$ext")
+            put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Audio.Media.MIME_TYPE, mime)
             put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$FOLDER")
             put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -74,8 +100,7 @@ object SharedAudioStore {
     }
 
     private fun saveToFolder(
-        videoId: String,
-        ext: String,
+        displayName: String,
         input: InputStream,
         total: Long,
         onProgress: (Float) -> Unit
@@ -85,9 +110,9 @@ object SharedAudioStore {
             FOLDER
         )
         if (!dir.exists()) dir.mkdirs()
-        val temp = File(dir, "$videoId.$ext.tmp")
+        val temp = File(dir, "$displayName.tmp")
         FileOutputStream(temp).use { copy(input, it, total, onProgress) }
-        val target = File(dir, "$videoId.$ext")
+        val target = File(dir, displayName)
         if (target.exists()) target.delete()
         if (!temp.renameTo(target)) {
             temp.copyTo(target, overwrite = true)
@@ -153,7 +178,12 @@ object SharedAudioStore {
                 FOLDER
             )
             return dir.listFiles()
-                ?.firstOrNull { it.isFile && it.nameWithoutExtension == videoId && it.length() > 0L }
+                ?.firstOrNull {
+                    it.isFile && it.length() > 0L && (
+                        it.nameWithoutExtension == videoId ||
+                            it.nameWithoutExtension.endsWith("[$videoId]")
+                        )
+                }
                 ?.absolutePath
         }
         return findByVideoIdQ(context, videoId)
@@ -166,8 +196,10 @@ object SharedAudioStore {
             context.contentResolver.query(
                 collection,
                 arrayOf(MediaStore.Audio.Media._ID),
-                "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?",
-                arrayOf("${Environment.DIRECTORY_MUSIC}/$FOLDER%", "$videoId.%"),
+                "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? AND " +
+                    "(${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)",
+                // New shape "Artist - Title [id].m4a" plus the pre-1.0.16 "<id>.m4a".
+                arrayOf("${Environment.DIRECTORY_MUSIC}/$FOLDER%", "%[$videoId].%", "$videoId.%"),
                 null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) ContentUris.withAppendedId(collection, cursor.getLong(0)).toString()
@@ -175,6 +207,20 @@ object SharedAudioStore {
             }
         }.getOrNull()
     }
+
+    /**
+     * Cached cover art for a downloaded track. Kept in the app directory because it is
+     * only decoration: if it disappears the player simply falls back to the remote URL.
+     */
+    fun thumbnailFile(context: Context, videoId: String): File? {
+        val file = File(File(context.filesDir, THUMBS), "$videoId.jpg")
+        return file.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    fun saveThumbnail(context: Context, videoId: String, bytes: ByteArray): File? = runCatching {
+        val dir = File(context.filesDir, THUMBS).apply { mkdirs() }
+        File(dir, "$videoId.jpg").apply { writeBytes(bytes) }
+    }.getOrNull()
 
     /** Moves sandbox downloads (pre-1.0.11) into shared storage. Returns videoId -> new ref. */
     fun migrateLegacy(context: Context, legacyDir: File): Map<String, String> {
@@ -192,7 +238,7 @@ object SharedAudioStore {
             }
             val ref = runCatching {
                 file.inputStream().use { input ->
-                    save(context, videoId, ext, mime, input, file.length()) { }
+                    save(context, videoId, ext, mime, input, file.length(), onProgress = { })
                 }
             }.getOrNull()
             if (ref != null) {

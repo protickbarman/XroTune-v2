@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.File
@@ -551,6 +552,23 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
         }
     }
 
+    /** Saves the cover art once, so offline playback and the player notification keep it. */
+    private fun cacheThumbnail(context: Context, videoId: String, url: String?) {
+        val target = url?.trim()?.takeIf { it.startsWith("http") } ?: return
+        if (SharedAudioStore.thumbnailFile(context, videoId) != null) return
+        runCatching {
+            val request = Request.Builder()
+                .url(target)
+                .header("User-Agent", "XroTune-Android")
+                .build()
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use
+                val bytes = response.body?.bytes() ?: return@use
+                if (bytes.size > 1024) SharedAudioStore.saveThumbnail(context, videoId, bytes)
+            }
+        }
+    }
+
     suspend fun downloadTrackOffline(
         song: SearchResultItem,
         explicitItag: Int? = null,
@@ -596,8 +614,12 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
                 else -> "audio/mp4"
             }
             val savedRef = body.byteStream().use { input ->
-                SharedAudioStore.save(context, videoId, fileExt, mime, input, total, onProgress)
+                SharedAudioStore.save(
+                    context, videoId, fileExt, mime, input, total, onProgress,
+                    title = song.title, artist = song.channel
+                )
             }
+            cacheThumbnail(context, videoId, song.thumbnail)
 
             val existing = musicDao.getSongById(videoId)
             val updated = (existing ?: SongEntity(

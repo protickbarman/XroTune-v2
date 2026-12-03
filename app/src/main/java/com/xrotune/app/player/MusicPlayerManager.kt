@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.xrotune.app.data.local.SharedAudioStore
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -675,9 +676,12 @@ object MusicPlaybackCoordinator {
             .setDisplayTitle(song.title ?: "Unknown Track")
             .setSubtitle(song.channel ?: "Unknown Artist")
             .apply {
-                song.thumbnail?.takeIf { it.isNotBlank() }?.let { thumb ->
-                    setArtworkUri(Uri.parse(thumb))
+                // Downloaded tracks keep a local cover; prefer it so artwork survives offline.
+                val localArt = appContext?.let { ctx ->
+                    SharedAudioStore.thumbnailFile(ctx, expectedId)?.let { Uri.fromFile(it) }
                 }
+                val remoteArt = song.thumbnail?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                (localArt ?: remoteArt)?.let { setArtworkUri(it) }
             }
             .build()
 

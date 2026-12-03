@@ -1,5 +1,6 @@
 package com.xrotune.app.ui.components
 
+import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.xrotune.app.data.local.SharedAudioStore
 import com.xrotune.app.ui.util.buildArtworkCandidates
 import com.xrotune.app.ui.theme.Encore
 import com.xrotune.app.ui.components.XroIcons
@@ -61,8 +63,15 @@ fun ProgressiveArtworkImage(
     contentScale: ContentScale = ContentScale.Fit,
     onAspectRatioResolved: ((Float) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val candidates = remember(videoId, rawThumbnail) {
-        buildArtworkCandidates(videoId, rawThumbnail)
+        val localCover = videoId?.trim()?.takeIf { it.isNotBlank() }
+            ?.let { SharedAudioStore.thumbnailFile(context, it) }
+            ?.let { Uri.fromFile(it).toString() }
+        buildList {
+            if (localCover != null) add(localCover)
+            addAll(buildArtworkCandidates(videoId, rawThumbnail))
+        }
     }
     var candidateIndex by remember(candidates) { mutableIntStateOf(0) }
     val activeUrl = candidates.getOrNull(candidateIndex)
