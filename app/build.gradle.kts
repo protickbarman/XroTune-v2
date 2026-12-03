@@ -16,8 +16,8 @@ android {
     applicationId = "com.xrotune.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 17
-    versionName = "1.0.16"
+    versionCode = 18
+    versionName = "1.0.17"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -80,6 +80,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
+  implementation("androidx.documentfile:documentfile:1.0.1")
   implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

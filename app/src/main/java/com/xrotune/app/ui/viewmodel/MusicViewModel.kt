@@ -802,6 +802,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Rebuilds the downloads list from whatever is on disk, e.g. after picking a folder. */
+    fun refreshOfflineLibrary() {
+        viewModelScope.launch { repository.reconcileOfflineLibrary() }
+    }
+
     fun clearAllDownloads() {
         viewModelScope.launch {
             val currentDownloads = downloadedSongs.value

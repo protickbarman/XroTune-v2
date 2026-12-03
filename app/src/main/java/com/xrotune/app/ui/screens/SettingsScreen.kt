@@ -1,6 +1,8 @@
 package com.xrotune.app.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -38,6 +40,7 @@ import com.xrotune.app.ui.components.SoftPulseLoadingIndicator
 import com.xrotune.app.ui.components.StaggeredEnterItem
 import com.xrotune.app.ui.components.iosClickable
 import com.xrotune.app.ui.util.formatByteSize
+import com.xrotune.app.data.local.SharedAudioStore
 import com.xrotune.app.ui.viewmodel.MusicViewModel
 import com.xrotune.app.util.AppLogEntry
 import com.xrotune.app.util.LogLevel
@@ -54,6 +57,28 @@ fun SettingsScreen(viewModel: MusicViewModel) {
     val xroTuneDoc by viewModel.xroTuneDocument.collectAsStateWithLifecycle()
     val downloadedSongs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
     val appLogs by viewModel.appLogs.collectAsStateWithLifecycle()
+
+    // Downloads land in Music/XroTune by default. A folder the user picks belongs to them,
+    // so the files survive an uninstall - the default location does not.
+    val context = LocalContext.current
+    var downloadFolder by remember {
+        mutableStateOf(SharedAudioStore.downloadTree(context)?.lastPathSegment ?: "Music/XroTune")
+    }
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            SharedAudioStore.setDownloadTree(context, uri)
+            downloadFolder = uri.lastPathSegment?.substringAfterLast(':') ?: "Selected folder"
+            viewModel.refreshOfflineLibrary()
+        }
+    }
 
     val profile = xroTuneDoc.profile
     val totalDownloadBytes = remember(downloadedSongs) {
@@ -211,6 +236,8 @@ fun SettingsScreen(viewModel: MusicViewModel) {
                             OfflineStorageCard(
                                 trackCount = downloadedSongs.size,
                                 totalBytes = totalDownloadBytes,
+                                folderLabel = downloadFolder,
+                                onPickFolder = { folderLauncher.launch(null) },
                                 onClearAll = { viewModel.clearAllDownloads() },
                                 modifier = Modifier
                                     .weight(1f)
@@ -295,6 +322,8 @@ fun SettingsScreen(viewModel: MusicViewModel) {
                         OfflineStorageCard(
                             trackCount = downloadedSongs.size,
                             totalBytes = totalDownloadBytes,
+                            folderLabel = downloadFolder,
+                            onPickFolder = { folderLauncher.launch(null) },
                             onClearAll = { viewModel.clearAllDownloads() },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1205,6 +1234,8 @@ private fun StreamingFormatCard(
 private fun OfflineStorageCard(
     trackCount: Int,
     totalBytes: Long,
+    folderLabel: String,
+    onPickFolder: () -> Unit,
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1231,6 +1262,23 @@ private fun OfflineStorageCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    text = folderLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            IosPillButton(
+                onClick = onPickFolder,
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(XroIcons.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Folder", style = MaterialTheme.typography.labelLarge)
             }
             if (trackCount > 0) {
                 IosPillButton(

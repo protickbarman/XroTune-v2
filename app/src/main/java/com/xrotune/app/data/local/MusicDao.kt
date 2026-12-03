@@ -14,6 +14,9 @@ interface MusicDao {
     @Query("SELECT * FROM songs ORDER BY lastPlayedAt DESC")
     fun getAllSongs(): Flow<List<SongEntity>>
 
+    @Query("SELECT * FROM songs")
+    suspend fun getAllSongsOnce(): List<SongEntity>
+
     @Query("SELECT * FROM songs WHERE isFavorite = 1 ORDER BY addedAt DESC")
     fun getFavoriteSongs(): Flow<List<SongEntity>>
 

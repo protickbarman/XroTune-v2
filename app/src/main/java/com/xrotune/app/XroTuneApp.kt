@@ -9,8 +9,14 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.xrotune.app.data.local.AppDataBackup
+import com.xrotune.app.data.local.MusicDatabase
+import com.xrotune.app.data.local.OfflineLibraryRestore
 import com.xrotune.app.data.update.UpdateCheckWorker
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -19,10 +25,19 @@ import java.util.concurrent.TimeUnit
  */
 class XroTuneApp : Application() {
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         // Before Room opens: a fresh install picks the database back up from Documents/XroTune.
         runCatching { AppDataBackup.restoreDatabaseIfMissing(this) }
+        // Then re-index the download folder: a reinstall has an empty table but the files
+        // may still be on disk.
+        appScope.launch {
+            runCatching {
+                OfflineLibraryRestore.run(this@XroTuneApp, MusicDatabase.getDatabase(this@XroTuneApp).musicDao())
+            }
+        }
         scheduleUpdateChecks()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

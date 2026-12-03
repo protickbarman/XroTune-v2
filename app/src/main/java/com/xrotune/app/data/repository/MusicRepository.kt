@@ -8,6 +8,7 @@ import com.xrotune.app.data.local.MusicDao
 import com.xrotune.app.data.local.PlaylistEntity
 import com.xrotune.app.data.local.PlaylistSongCrossRef
 import com.xrotune.app.data.local.PlaylistSummary
+import com.xrotune.app.data.local.OfflineLibraryRestore
 import com.xrotune.app.data.local.SharedAudioStore
 import com.xrotune.app.data.local.SongEntity
 import com.xrotune.app.data.model.ApiDocResponse
@@ -567,6 +568,11 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
                 if (bytes.size > 1024) SharedAudioStore.saveThumbnail(context, videoId, bytes)
             }
         }
+    }
+
+    /** Re-indexes the download folder into the database; safe to call on every start. */
+    suspend fun reconcileOfflineLibrary() = withContext(Dispatchers.IO) {
+        runCatching { OfflineLibraryRestore.run(context, musicDao) }
     }
 
     suspend fun downloadTrackOffline(

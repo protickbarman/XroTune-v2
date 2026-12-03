@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.documentfile.provider.DocumentFile
 import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.FileOutputStream
@@ -22,6 +23,8 @@ object SharedAudioStore {
 
     const val FOLDER = "XroTune"
     private const val THUMBS = "thumbnails"
+    private const val PREFS = "xrotune_storage"
+    private const val KEY_TREE = "download_tree_uri"
 
     /**
      * Streams one track into Music/XroTune and returns the reference to store in the
@@ -40,10 +43,12 @@ object SharedAudioStore {
         artist: String? = null
     ): String {
         val name = displayNameFor(title, artist, videoId, ext)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveToMediaStore(context, name, mime, input, total, onProgress)
-        } else {
-            saveToFolder(name, input, total, onProgress)
+        val tree = downloadTree(context)
+        return when {
+            tree != null -> saveToTree(context, tree, name, mime, input, total, onProgress)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                saveToMediaStore(context, name, mime, input, total, onProgress)
+            else -> saveToFolder(name, input, total, onProgress)
         }
     }
 
@@ -67,6 +72,41 @@ object SharedAudioStore {
         value.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
             .replace(Regex("\\s+"), " ")
             .trim()
+
+    /**
+     * A folder the user picked with the system picker. Files written there belong to the
+     * user rather than to the app, which is the only way downloads survive an uninstall:
+     * the system deletes media this app contributed to MediaStore when it is removed.
+     */
+    fun downloadTree(context: Context): Uri? = runCatching {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_TREE, null)
+            ?.takeIf { it.isNotBlank() }
+            ?.let(Uri::parse)
+    }.getOrNull()
+
+    fun setDownloadTree(context: Context, uri: Uri?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .apply { if (uri == null) remove(KEY_TREE) else putString(KEY_TREE, uri.toString()) }
+            .apply()
+    }
+
+    private fun saveToTree(
+        context: Context,
+        tree: Uri,
+        displayName: String,
+        mime: String,
+        input: InputStream,
+        total: Long,
+        onProgress: (Float) -> Unit
+    ): String {
+        val dir = DocumentFile.fromTreeUri(context, tree) ?: error("Download folder is unavailable")
+        dir.findFile(displayName)?.delete()
+        val doc = dir.createFile(mime, displayName) ?: error("Cannot create $displayName")
+        context.contentResolver.openOutputStream(doc.uri)?.use { copy(input, it, total, onProgress) }
+            ?: error("Cannot open ${doc.uri}")
+        return doc.uri.toString()
+    }
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveToMediaStore(
@@ -172,6 +212,13 @@ object SharedAudioStore {
 
     /** Re-acquires a reference after a reinstall, when stored MediaStore URIs go stale. */
     fun findByVideoId(context: Context, videoId: String): String? {
+        downloadTree(context)?.let { tree ->
+            val dir = DocumentFile.fromTreeUri(context, tree) ?: return null
+            return dir.listFiles().firstOrNull { doc ->
+                val name = doc.name ?: return@firstOrNull false
+                name.contains("[$videoId]") || name.substringBeforeLast('.') == videoId
+            }?.uri?.toString()
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
@@ -206,6 +253,98 @@ object SharedAudioStore {
                 else null
             }
         }.getOrNull()
+    }
+
+    data class LocalTrack(
+        val videoId: String,
+        val ref: String,
+        val title: String,
+        val artist: String?,
+        val size: Long
+    )
+
+    /** Everything currently in the download folder, wherever this install writes. */
+    fun listLocal(context: Context): List<LocalTrack> {
+        downloadTree(context)?.let { tree ->
+            val dir = DocumentFile.fromTreeUri(context, tree) ?: return emptyList()
+            return dir.listFiles().mapNotNull { doc ->
+                val parsed = parseName(doc.name ?: return@mapNotNull null) ?: return@mapNotNull null
+                LocalTrack(parsed.videoId, doc.uri.toString(), parsed.title, parsed.artist, doc.length())
+            }
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            listLocalQ(context)
+        } else {
+            listLocalFolder()
+        }
+    }
+
+    private fun listLocalFolder(): List<LocalTrack> {
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+            FOLDER
+        )
+        return dir.listFiles()?.mapNotNull { file ->
+            val parsed = parseName(file.name) ?: return@mapNotNull null
+            LocalTrack(parsed.videoId, file.absolutePath, parsed.title, parsed.artist, file.length())
+        }.orEmpty()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun listLocalQ(context: Context): List<LocalTrack> {
+        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.SIZE
+        )
+        return runCatching {
+            context.contentResolver.query(
+                collection,
+                projection,
+                "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?",
+                arrayOf("${Environment.DIRECTORY_MUSIC}/$FOLDER%"),
+                null
+            )?.use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        val parsed = parseName(cursor.getString(1) ?: continue) ?: continue
+                        add(
+                            LocalTrack(
+                                videoId = parsed.videoId,
+                                ref = ContentUris.withAppendedId(collection, cursor.getLong(0)).toString(),
+                                title = parsed.title,
+                                artist = parsed.artist,
+                                size = cursor.getLong(2)
+                            )
+                        )
+                    }
+                }
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    private data class ParsedName(val videoId: String, val title: String, val artist: String?)
+
+    private val idSuffix = Regex("""\[([A-Za-z0-9_-]{5,20})]\s*$""")
+    private val bareId = Regex("""[A-Za-z0-9_-]{6,20}""")
+    private val audioExt = setOf("m4a", "mp3", "webm", "opus", "ogg", "aac")
+
+    /** Reads "Artist - Title [videoId].m4a" and the pre-1.0.16 "<videoId>.m4a". */
+    private fun parseName(fileName: String): ParsedName? {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext !in audioExt) return null
+        val base = fileName.removeSuffix("." + fileName.substringAfterLast('.'))
+        val match = idSuffix.find(base)
+        val videoId = when {
+            match != null -> match.groupValues[1]
+            bareId.matches(base) -> base
+            else -> return null
+        }
+        val text = if (match != null) base.substring(0, match.range.first).trim() else ""
+        val artist = text.substringBefore(" - ", "").trim().takeIf { it.isNotEmpty() }
+        val title = text.substringAfter(" - ", text).trim().ifEmpty { videoId }
+        return ParsedName(videoId, title, artist)
     }
 
     /**
