@@ -26,8 +26,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import com.xrotune.app.data.local.SharedAudioStore
 import com.xrotune.app.data.local.SongEntity
 import com.xrotune.app.ui.theme.Encore
@@ -87,6 +91,17 @@ fun DownloadsScreen(
             SharedAudioStore.setDownloadTree(context, uri)
             viewModel.refreshOfflineLibrary()
             restoreAttempt++
+        }
+    }
+
+    // After a reinstall, open the picker by itself instead of waiting for the banner to be
+    // tapped. Android still needs the confirmation tap, but nothing has to be found first.
+    var autoPrompted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(savedTree, hasFolderGrant, downloaded.size) {
+        if (!hasFolderGrant && savedTree != null && !autoPrompted && downloaded.isEmpty()) {
+            autoPrompted = true
+            delay(500)
+            restoreLauncher.launch(savedTree)
         }
     }
 
