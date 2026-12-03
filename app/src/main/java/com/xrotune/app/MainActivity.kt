@@ -219,16 +219,16 @@ fun MainAppScreen(
     ) { _ -> }
 
     LaunchedEffect(Unit) {
-        // Android 9 and below need the legacy write grant to reach Music/XroTune.
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            }
+        // Offline audio lives in Music/XroTune, so the app needs the matching grant on
+        // every version: WRITE up to Android 9, READ up to 12, READ_MEDIA_AUDIO on 13+.
+        val permission = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.READ_MEDIA_AUDIO
+            Build.VERSION.SDK_INT <= Build.VERSION_CODES.P -> Manifest.permission.WRITE_EXTERNAL_STORAGE
+            else -> Manifest.permission.READ_EXTERNAL_STORAGE
         }
+        val granted = ContextCompat.checkSelfPermission(context, permission) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) storagePermissionLauncher.launch(permission)
     }
 
     LaunchedEffect(viewModel.shouldRequestNotificationPermission) {

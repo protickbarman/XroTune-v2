@@ -420,8 +420,11 @@ class MusicRepository(private val context: Context, private val musicDao: MusicD
                     if (cachedSong != null && cachedSong.localFilePath != resolved) {
                         musicDao.updateLocalFilePath(cleanId, resolved)
                     }
-                    val container = cachedSong?.container
-                        ?: resolved.substringAfterLast('/').substringAfterLast('.').takeIf { it.length in 2..5 }
+                    val container = cachedSong?.container ?: if (resolved.startsWith("content://")) {
+                        null // MediaStore URIs end in a row id, not a file extension
+                    } else {
+                        resolved.substringAfterLast('.').takeIf { it.length in 2..5 }
+                    }
                     AppLogger.playback("Resolve", "Resolved OFFLINE local file for $cleanId", resolved)
                     return@withContext ResolvedAudioStream(
                         streamUrl = localUri,

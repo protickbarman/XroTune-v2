@@ -583,14 +583,32 @@ object MusicPlaybackCoordinator {
 
         val parsed = runCatching { Uri.parse(streamUrl) }.getOrNull() ?: return false
         if (isOffline) {
-            val fileName = parsed.lastPathSegment?.substringBeforeLast('.')
-            if (fileName != cleanExpected) return false
+            // A MediaStore URI ends in a numeric row id, not the file name, so the name has
+            // to come from the provider. A null result means we could not ask; the
+            // repository check above already matched the track, so let it through.
+            val fileName = when (parsed.scheme?.lowercase()) {
+                "file" -> parsed.lastPathSegment?.substringBeforeLast('.')
+                "content" -> displayNameOf(parsed)?.substringBeforeLast('.')
+                else -> null
+            }
+            if (fileName != null && fileName != cleanExpected) return false
         } else {
             val queryId = parsed.getQueryParameter("v")?.trim()?.takeIf { it.isNotBlank() }
             if (queryId != null && queryId != cleanExpected) return false
         }
         return true
     }
+
+    /** Reads DISPLAY_NAME from MediaStore; null when the provider cannot be queried. */
+    private fun displayNameOf(uri: Uri): String? = runCatching {
+        appContext?.contentResolver?.query(
+            uri,
+            arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    }.getOrNull()
 
     private fun startStream(
         song: SearchResultItem,
