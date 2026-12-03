@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -18,6 +19,7 @@ object AppDataBackup {
     private const val FOLDER = "XroTune"
     private const val SETTINGS_NAME = "xrotune-settings.json"
     private const val DB_NAME = "xrotune_music.db"
+    private const val STORAGE_NAME = "xrotune-storage.json"
 
     fun writeSettings(context: Context, json: String): Boolean =
         writeFile(context, SETTINGS_NAME, "application/json", json.toByteArray())
@@ -76,6 +78,23 @@ object AppDataBackup {
         } catch (t: Throwable) {
             false
         }
+    }
+
+    /**
+     * Remembers which folder the user picked. The SAF grant itself does not survive an
+     * uninstall, but the URI does, so the app can point the picker straight back at the
+     * folder and restore the library with one tap.
+     */
+    fun writeStorageTree(context: Context, treeUri: String?) {
+        val json = JSONObject().put("tree", treeUri ?: "").toString()
+        writeFile(context, STORAGE_NAME, "application/json", json.toByteArray())
+    }
+
+    fun readStorageTree(context: Context): String? {
+        val raw = readFile(context, STORAGE_NAME)?.toString(Charsets.UTF_8) ?: return null
+        return runCatching {
+            JSONObject(raw).optString("tree").takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     private fun writeFile(context: Context, name: String, mime: String, bytes: ByteArray): Boolean {

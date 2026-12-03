@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.xrotune.app.data.local.SharedAudioStore
 import com.xrotune.app.data.local.SongEntity
 import com.xrotune.app.ui.theme.Encore
 import com.xrotune.app.ui.util.formatByteSize
@@ -65,6 +69,27 @@ fun DownloadsScreen(
     val context = LocalContext.current
     val lastCrash = remember(crashReportVersion) { XroTuneApp.lastCrash(context) }
 
+    // After a reinstall the folder grant is gone but the URI is remembered, so one tap
+    // brings the whole library back.
+    var restoreAttempt by remember { mutableIntStateOf(0) }
+    val savedTree = remember(restoreAttempt) { SharedAudioStore.lastKnownTree(context) }
+    val hasFolderGrant = remember(restoreAttempt) { SharedAudioStore.downloadTree(context) != null }
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            SharedAudioStore.setDownloadTree(context, uri)
+            viewModel.refreshOfflineLibrary()
+            restoreAttempt++
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -92,6 +117,16 @@ fun DownloadsScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
+            if (!hasFolderGrant && savedTree != null) {
+                item {
+                    RestoreFolderBanner(
+                        folderName = savedTree.lastPathSegment?.substringAfterLast(':')
+                            ?: "your music folder",
+                        onRestore = { restoreLauncher.launch(savedTree) }
+                    )
+                }
+            }
+
             if (inFlight.isNotEmpty()) {
                 item { SectionHeader("Downloading") }
                 items(inFlight, key = { it.key }) { entry ->
@@ -311,6 +346,49 @@ private fun DownloadedRow(
                 imageVector = XroIcons.DeleteOutline,
                 contentDescription = "Delete download",
                 tint = Encore.colors.textSubdued
+            )
+        }
+    }
+}
+
+/**
+ * Shown when a previous install saved music to a folder this install cannot read yet.
+ * Android drops the grant on uninstall, so the user has to confirm once; the picker opens
+ * on the remembered folder and everything is re-indexed immediately after.
+ */
+@Composable
+private fun RestoreFolderBanner(
+    folderName: String,
+    onRestore: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Encore.colors.green.copy(alpha = 0.12f))
+            .clickable(onClick = onRestore)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            XroIcons.FileDownload,
+            contentDescription = null,
+            tint = Encore.colors.green,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Restore your downloads",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Encore.colors.textPrimary
+            )
+            Text(
+                text = "Your music is still in $folderName. Tap to reconnect the folder.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Encore.colors.textSubdued
             )
         }
     }

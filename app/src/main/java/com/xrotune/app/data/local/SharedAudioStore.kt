@@ -89,7 +89,15 @@ object SharedAudioStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .apply { if (uri == null) remove(KEY_TREE) else putString(KEY_TREE, uri.toString()) }
             .apply()
+        // Mirrored outside app data so a reinstall knows where the files are.
+        AppDataBackup.writeStorageTree(context, uri?.toString())
     }
+
+    /** The folder from a previous install, when the current one has no grant yet. */
+    fun lastKnownTree(context: Context): Uri? =
+        downloadTree(context) ?: runCatching {
+            AppDataBackup.readStorageTree(context)?.let(Uri::parse)
+        }.getOrNull()
 
     private fun saveToTree(
         context: Context,
